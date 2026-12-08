@@ -1,7 +1,12 @@
 import { useEffect } from 'react'
 import { AnimatePresence, MotionConfig } from 'motion/react'
-import { MapProvider } from './map/MapProvider'
+import { KOLLAM, MapProvider, useMap } from './map/MapProvider'
 import { MapScene } from './map/MapScene'
+import { LedgerScene } from './map/LedgerScene'
+import { useMapDrift } from './map/drift'
+import { mapPadding, prefersReducedMotion } from './map/camera'
+import { Landing } from './features/landing/Landing'
+import { Ledger } from './features/ledger/Ledger'
 import { TopBar } from './features/shell/TopBar'
 import { CompareSwitch, MapControls, MapFrame, SheetFooter, Toaster } from './features/shell/MapChrome'
 import { CommandPalette, ShortcutsDialog } from './features/shell/CommandPalette'
@@ -16,10 +21,12 @@ import { useSession } from './store/session'
 import { useData } from './store/data'
 import { useUi } from './store/ui'
 import { useFix } from './store/fix'
+import { useLedger } from './store/ledger'
 
 export default function App() {
   const theme = useSession((s) => s.theme)
   const mode = useUi((s) => s.mode)
+  const screen = useUi((s) => s.screen)
   const hasData = useData((s) => !!s.original)
   const running = useFix((s) => s.phase === 'running')
 
@@ -42,17 +49,25 @@ export default function App() {
     <MotionConfig reducedMotion="user">
       <MapProvider>
         <MapScene />
-        <MapFrame />
-        <CorrectionCallout />
-        <OrderMarkers />
+        <LedgerScene />
+        <CameraDirector />
+        <MapFrame ticks={screen === 'workspace'} />
+
+        {screen === 'workspace' && (
+          <>
+            <CorrectionCallout />
+            <OrderMarkers />
+          </>
+        )}
 
         <a href="#main-panel" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[80] focus:bg-mark focus:px-3 focus:py-2 focus:text-paper">
           Skip to panel
         </a>
-        <TopBar />
+        <AnimatePresence>{screen === 'workspace' && <TopBar key="topbar" />}</AnimatePresence>
         <main id="main-panel">
+          {/* Always mounted, so panels animate in when the workspace opens. */}
           <AnimatePresence initial={false}>
-            {showWelcome ? (
+            {screen !== 'workspace' ? null : showWelcome ? (
               <Welcome key="welcome" />
             ) : mode === 'fix' ? (
               <FixPanel key="fix" />
@@ -62,10 +77,14 @@ export default function App() {
               <JobsPanel key="jobs" />
             )}
           </AnimatePresence>
+          <AnimatePresence>
+            {screen === 'landing' && <Landing key="landing" />}
+            {screen === 'ledger' && <Ledger key="ledger" />}
+          </AnimatePresence>
         </main>
-        <MapControls />
-        <CompareSwitch />
-        <SheetFooter />
+        {screen === 'workspace' && <MapControls />}
+        {screen === 'workspace' && <CompareSwitch />}
+        <AnimatePresence>{screen === 'workspace' && <SheetFooter key="footer" />}</AnimatePresence>
         <Toaster />
         <ConnectSheet />
         <CommandPalette />
@@ -73,4 +92,27 @@ export default function App() {
       </MapProvider>
     </MotionConfig>
   )
+}
+
+/** Background drift on the landing and ledger screens; settles the camera when the workspace opens. */
+function CameraDirector() {
+  const { map } = useMap()
+  const screen = useUi((s) => s.screen)
+  const plotted = useLedger((s) => !!s.plotted)
+  useMapDrift(screen === 'landing' || (screen === 'ledger' && !plotted))
+
+  useEffect(() => {
+    if (!map || screen !== 'workspace') return
+    if (useData.getState().original) {
+      useUi.getState().refit()
+      return
+    }
+    // Glide from the drifting view to the working view, north-up and clear of the side panel.
+    map.easeTo({ center: KOLLAM, zoom: 11.2, bearing: 0, padding: mapPadding(), duration: prefersReducedMotion() ? 0 : 1700, essential: true })
+  }, [map, screen])
+
+  useEffect(() => {
+    if (screen !== 'ledger') useLedger.getState().plot(null)
+  }, [screen])
+  return null
 }

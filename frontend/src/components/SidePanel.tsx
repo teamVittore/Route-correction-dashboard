@@ -21,10 +21,10 @@ export function SidePanel({
     <motion.aside
       key={panelKey}
       aria-label={label}
-      initial={{ opacity: 0, x: -10 }}
+      initial={{ opacity: 0, x: -24 }}
       animate={{ opacity: 1, x: 0 }}
-      exit={{ opacity: 0, x: -10 }}
-      transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+      exit={{ opacity: 0, x: -14 }}
+      transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
       className="paper pointer-events-auto fixed z-20 flex flex-col overflow-hidden
         inset-x-0 bottom-0 h-[52vh] border-t border-rule-strong
         min-[900px]:inset-x-auto min-[900px]:left-0 min-[900px]:top-[52px] min-[900px]:bottom-[34px] min-[900px]:h-auto min-[900px]:w-[400px] min-[900px]:border-t-0 min-[900px]:border-r"

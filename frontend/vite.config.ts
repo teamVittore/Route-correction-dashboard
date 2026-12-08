@@ -7,7 +7,7 @@ import tailwindcss from '@tailwindcss/vite'
 
 /**
  * Dev-only API bridge. The browser calls same-origin /api/route-correction/...; Vite forwards:
- *   districts, routes, route-stops        -> VITE_DB_TARGET     (default http://127.0.0.1:8000)
+ *   districts, routes, route-stops, corrected-routes -> VITE_DB_TARGET     (default http://127.0.0.1:8000)
  *   fix-stops, route-order, download, ... -> VITE_API_BASE_URL  (the deployed internal server)
  *
  * Secrets from frontend/.env stay in this Node process:
@@ -16,7 +16,7 @@ import tailwindcss from '@tailwindcss/vite'
  * Neither is VITE_-prefixed, so neither is ever bundled into browser code.
  */
 export const GEMINI_KEY_PLACEHOLDER = '__ENV_GEMINI_API_KEY__'
-const DB_PATHS = /^\/api\/route-correction\/(districts|routes|route-stops)(\/|\?|$)/
+const DB_PATHS = /^\/api\/route-correction\/(districts|routes|route-stops|corrected-routes)(\/|\?|$)/
 const KEYED_POSTS = /^\/api\/route-correction\/(fix-stops|route-order)(\?|$)/
 
 function clean(v: string | undefined) {

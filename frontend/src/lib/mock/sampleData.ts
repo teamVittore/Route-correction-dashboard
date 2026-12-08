@@ -98,3 +98,34 @@ export function buildSampleCsv(): string {
   }
   return lines.join('\r\n') + '\r\n'
 }
+
+/**
+ * Rows shaped like the proposed route_stop_corrections table (docs/sql/route_stop_corrections.sql):
+ * every route with a planted misplaced stop, with that stop's true position as the correction.
+ */
+export function buildSampleCorrectedRows() {
+  const byId = new Map(STOPS.map((s) => [s.id, s]))
+  const rows = []
+  for (const r of ROUTES) {
+    if (!r.stops.some((sid) => MISPLACED[sid])) continue
+    for (const [i, sid] of r.stops.entries()) {
+      const s = byId.get(sid)!
+      const wrong = MISPLACED[sid]
+      const [lat, lon] = wrong ?? [s.lat, s.lon]
+      rows.push({
+        district_id: 999,
+        district_name: 'KOLLAM (SAMPLE)',
+        route_id: r.id,
+        route_name: r.name,
+        stop_sequence: i + 1,
+        location_id: s.id,
+        location_name: s.name,
+        latitude: lat,
+        longitude: lon,
+        corrected_latitude: wrong ? s.lat : null,
+        corrected_longitude: wrong ? s.lon : null,
+      })
+    }
+  }
+  return rows
+}

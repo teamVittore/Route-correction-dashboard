@@ -27,6 +27,8 @@ export async function openApp(page: Page, { tiles = false, routeStopsCsv }: { ti
   })
   await page.route(/\/api\/route-correction\/route-stops\?/, (r) => r.fulfill({ body: csv, contentType: 'text/csv' }))
   await page.goto('/', { waitUntil: 'domcontentloaded' })
+  // The app opens on the landing screen; go into the workspace.
+  await page.getByTestId('landing-correct').click()
   await expect(page.getByRole('heading', { name: /Clean up bus routes/i })).toBeVisible()
 }
 

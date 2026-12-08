@@ -8,7 +8,7 @@ export function inks(theme: 'light' | 'dark') {
     : { ink: '#221a2e', paper: '#f8f1f3', mark: '#5524b3', ok: '#2c7349', bad: '#ad3b25', warn: '#a86a12', faint: '#8d8398', grid: 'rgba(34,26,46,0.10)' }
 }
 
-export const SOURCES = ['graticule', 'routes-before', 'routes', 'stops', 'corr-links', 'corr-from', 'corr-to', 'order-official', 'order-suggested'] as const
+export const SOURCES = ['graticule', 'routes-before', 'routes', 'stops', 'corr-links', 'corr-from', 'corr-to', 'order-official', 'order-suggested', 'ledger-before', 'ledger-after', 'ledger-moves', 'ledger-stops'] as const
 export type SourceId = (typeof SOURCES)[number]
 
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
@@ -143,6 +143,47 @@ export function installOverlay(map: MLMap) {
     id: 'order-suggested', type: 'line', source: 'order-suggested',
     layout: { 'line-join': 'round', 'line-cap': 'butt' },
     paint: { 'line-color': k.warn, 'line-width': 2.6, 'line-dasharray': [2, 1.5] },
+  })
+
+  // Ledger: a saved correction, plotted before (dashed red) vs after (purple)
+  map.addLayer({
+    id: 'ledger-before', type: 'line', source: 'ledger-before',
+    layout: { 'line-join': 'round', 'line-cap': 'butt' },
+    paint: { 'line-color': k.bad, 'line-width': 2, 'line-opacity': 0.8, 'line-dasharray': [2, 1.6] },
+  })
+  map.addLayer({
+    id: 'ledger-after', type: 'line', source: 'ledger-after',
+    layout: { 'line-join': 'round', 'line-cap': 'round' },
+    paint: { 'line-color': k.mark, 'line-width': 3.2 },
+  })
+  map.addLayer({
+    id: 'ledger-moves', type: 'line', source: 'ledger-moves',
+    paint: { 'line-color': k.mark, 'line-width': ['case', ['get', 'focus'], 2, 1.3], 'line-dasharray': [3, 2] },
+  })
+  map.addLayer({
+    id: 'ledger-from', type: 'circle', source: 'ledger-stops',
+    filter: ['==', ['get', 'kind'], 'from'],
+    paint: { 'circle-radius': ['case', ['get', 'focus'], 11, 8], 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': k.bad, 'circle-stroke-width': 1.5 },
+  })
+  map.addLayer({
+    id: 'ledger-stop', type: 'circle', source: 'ledger-stops',
+    filter: ['==', ['get', 'kind'], 'stop'],
+    paint: {
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 9, 2.2, 13, 3.8, 16, 5.5],
+      'circle-color': k.paper,
+      'circle-stroke-color': k.mark,
+      'circle-stroke-width': 1.5,
+    },
+  })
+  map.addLayer({
+    id: 'ledger-to', type: 'circle', source: 'ledger-stops',
+    filter: ['==', ['get', 'kind'], 'to'],
+    paint: {
+      'circle-radius': ['case', ['get', 'focus'], 7, 5],
+      'circle-color': k.mark,
+      'circle-stroke-color': k.paper,
+      'circle-stroke-width': 1.5,
+    },
   })
 }
 

@@ -21,6 +21,7 @@ export function fitPoints(map: MLMap, points: LatLon[], opts: { maxZoom?: number
     maxZoom: opts.maxZoom ?? 14.5,
     duration: reduce ? 0 : opts.duration ?? 1400,
     pitch: 0,
+    bearing: 0,
     essential: true,
   })
 }

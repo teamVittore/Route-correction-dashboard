@@ -10,7 +10,7 @@ import { useSession } from '../../store/session'
 export type District = { id: number; name: string }
 export type RouteSummary = { route_id: number; route_name: string | null; stop_count: number }
 
-function db() {
+export function db() {
   const s = useSession.getState()
   const instance = axios.create({ baseURL: s.baseUrl.replace(/\/+$/, '') + API_PREFIX, timeout: 120_000 })
   if (s.token) instance.defaults.headers.common.token = s.token

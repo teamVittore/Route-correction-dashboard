@@ -50,7 +50,7 @@ const decimals = (step: number) => Math.max(0, Math.min(3, Math.ceil(-Math.log10
 type Tick = { pos: number; label: string }
 
 /** Draws the sheet frame: inner border, lat/lon ticks in the margins, and a faint graticule on the map. */
-export function MapFrame() {
+export function MapFrame({ ticks: showTicks = true }: { ticks?: boolean }) {
   const { map, styleVersion } = useMap()
   const [ticks, setTicks] = useState<{ x: Tick[]; y: Tick[]; box: { l: number; t: number; r: number; b: number } } | null>(null)
 
@@ -97,7 +97,7 @@ export function MapFrame() {
     }
   }, [map, styleVersion])
 
-  if (!ticks) return null
+  if (!ticks || !showTicks) return null
   const { box } = ticks
   const inset = 10
   return (
@@ -180,7 +180,12 @@ export function SheetFooter() {
   }
 
   return (
-    <footer className="paper fixed inset-x-0 bottom-0 z-30 hidden h-[34px] items-center border-t border-rule-strong font-mono text-[11px] text-ink-2 min-[900px]:flex">
+    <motion.footer
+      initial={{ y: '100%' }}
+      animate={{ y: 0, transition: { duration: 0.5, ease: [0.22, 1, 0.36, 1], delay: 0.2 } }}
+      exit={{ y: '100%', transition: { duration: 0.25 } }}
+      className="paper fixed inset-x-0 bottom-0 z-30 hidden h-[34px] items-center border-t border-rule-strong font-mono text-[11px] text-ink-2 min-[900px]:flex"
+    >
       <div className="flex h-full w-[400px] shrink-0 items-center gap-2 border-r border-rule-strong px-5">
         <span className="text-ink-3">SHEET</span>
         <span className="truncate text-ink">{ds ? ds.fileName : 'no file loaded'}</span>
@@ -201,7 +206,7 @@ export function SheetFooter() {
           <span className="tabular">{scale.label}</span>
         </span>
       </div>
-    </footer>
+    </motion.footer>
   )
 }
 

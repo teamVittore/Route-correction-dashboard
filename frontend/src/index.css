@@ -4,7 +4,8 @@
 
 /*
  * "Survey sheet" visual language.
- * Matte paper, hairline ink rules, square corners. No glass, glow or gradients.
+ * Matte paper, hairline ink rules, square corners. No glow.
+ * The only translucent surface is .frost (matte frosted glass) for windows floating over the live map.
  * Xplor purple is used as correction ink (#5524b3), sampled from the logo's darker half.
  */
 @theme {
@@ -50,6 +51,13 @@
   --ok: #2c7349;
   --bad: #ad3b25;
   --warn: #93590a;
+  --frost-fill: rgb(248 241 243 / 0.62);
+  --frost-fill-quiet: rgb(248 241 243 / 0.46);
+  --frost-fill-hover: rgb(248 241 243 / 0.78);
+  --frost-stroke: rgb(34 26 46 / 0.2);
+  --frost-edge: rgb(255 255 255 / 0.38);
+  --frost-edge-top: rgb(255 255 255 / 0.7);
+  --frost-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.13 0 0 0 0 0.10 0 0 0 0 0.18 0 0 0 0.11 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   color-scheme: light;
 }
 
@@ -67,6 +75,13 @@
   --ok: #6cc391;
   --bad: #ee7d66;
   --warn: #e0a84a;
+  --frost-fill: rgb(27 23 32 / 0.6);
+  --frost-fill-quiet: rgb(27 23 32 / 0.44);
+  --frost-fill-hover: rgb(36 31 43 / 0.76);
+  --frost-stroke: rgb(239 230 238 / 0.16);
+  --frost-edge: rgb(255 255 255 / 0.04);
+  --frost-edge-top: rgb(255 255 255 / 0.12);
+  --frost-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.06 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   color-scheme: dark;
 }
 
@@ -92,6 +107,33 @@ body {
   }
   .dark .paper {
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 0.04 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /*
+   * Frosted sheet for windows floating over the live map (landing, ledger).
+   * Matte, not shiny: heavy grain over the blur, no glow, a hairline frost stroke
+   * (outer ink hairline + inner light edge, brighter along the top like ground glass catching light).
+   */
+  .frost {
+    position: relative;
+    isolation: isolate;
+    color: var(--ink);
+    background-color: var(--frost-fill);
+    background-image: var(--frost-grain);
+    -webkit-backdrop-filter: blur(20px) saturate(1.08);
+    backdrop-filter: blur(20px) saturate(1.08);
+    border: 1px solid var(--frost-stroke);
+    box-shadow:
+      inset 0 1px 0 var(--frost-edge-top),
+      inset 0 0 0 1px var(--frost-edge),
+      0 1px 0 rgb(0 0 0 / 0.04),
+      0 24px 48px -32px rgb(18 10 28 / 0.45);
+  }
+  .frost-quiet { background-color: var(--frost-fill-quiet); }
+  .frost-hover { transition: border-color 0.2s, background-color 0.2s, transform 0.25s cubic-bezier(0.22, 1, 0.36, 1); }
+  .frost-hover:hover { border-color: var(--rule-strong); background-color: var(--frost-fill-hover); }
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    .frost, .frost-quiet { background-color: var(--paper); }
   }
 
   /* Condensed small-caps label */

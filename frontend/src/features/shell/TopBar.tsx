@@ -1,4 +1,5 @@
 import clsx from 'clsx'
+import { motion } from 'motion/react'
 import { Moon, Search, Sun } from 'lucide-react'
 import { useUi, type Mode } from '../../store/ui'
 import { isConnected, useSession } from '../../store/session'
@@ -15,6 +16,7 @@ const MODES: { value: Mode; label: string; n: string }[] = [
 export function TopBar() {
   const mode = useUi((s) => s.mode)
   const setMode = useUi((s) => s.setMode)
+  const setScreen = useUi((s) => s.setScreen)
   const setPalette = useUi((s) => s.setPalette)
   const theme = useSession((s) => s.theme)
   const toggleTheme = useSession((s) => s.toggleTheme)
@@ -24,13 +26,23 @@ export function TopBar() {
   const status = session.mock ? 'Simulated fixes' : connected ? 'Live fixes' : 'Connect'
 
   return (
-    <header className="paper fixed inset-x-0 top-0 z-30 flex flex-wrap items-stretch border-b border-rule-strong min-[900px]:h-[52px] min-[900px]:flex-nowrap">
-      {/* Title block */}
-      <div className="flex h-[52px] items-center gap-3 px-5 min-[900px]:w-[400px] min-[900px]:border-r min-[900px]:border-rule-strong">
-        <img src={theme === 'dark' ? '/brand/xplor-wordmark-light.png' : '/brand/xplor-wordmark-dark.png'} alt="Xplor" className="h-[22px] w-auto" />
+    <motion.header
+      initial={{ y: '-100%' }}
+      animate={{ y: 0, transition: { duration: 0.5, ease: [0.22, 1, 0.36, 1], delay: 0.12 } }}
+      exit={{ y: '-100%', transition: { duration: 0.3, ease: [0.4, 0, 1, 1] } }}
+      className="paper fixed inset-x-0 top-0 z-30 flex flex-wrap items-stretch border-b border-rule-strong min-[900px]:h-[52px] min-[900px]:flex-nowrap"
+    >
+      {/* Title block: also the way back to the start screen */}
+      <button
+        onClick={() => setScreen('landing')}
+        className="flex h-[52px] items-center gap-3 px-5 text-left hover:bg-mark-soft min-[900px]:w-[400px] min-[900px]:border-r min-[900px]:border-rule-strong"
+        title="Back to start"
+        data-testid="home-button"
+      >
+        <img src={theme === 'dark' ? '/brand/xplor-wordmark-light.png' : '/brand/xplor-wordmark-dark.png'} alt="Xplor — back to start" className="h-[22px] w-auto" />
         <span className="h-5 w-px bg-rule-strong" aria-hidden />
         <span className="cond text-[15px] font-semibold uppercase tracking-[0.06em] text-ink">Route correction</span>
-      </div>
+      </button>
 
       {/* Right cluster (first on mobile row 1) */}
       <div className="ml-auto flex h-[52px] items-center gap-1 px-3 min-[900px]:order-last">
@@ -84,6 +96,6 @@ export function TopBar() {
           )
         })}
       </nav>
-    </header>
+    </motion.header>
   )
 }

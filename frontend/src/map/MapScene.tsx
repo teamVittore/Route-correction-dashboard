@@ -41,6 +41,7 @@ export function useLiveCorrections(): Correction[] {
 export function MapScene() {
   const { map, styleVersion } = useMap()
   const mode = useUi((s) => s.mode)
+  const inWorkspace = useUi((s) => s.screen === 'workspace')
   const fitNonce = useUi((s) => s.fitNonce)
   const original = useData((s) => s.original)
   const corrected = useData((s) => s.corrected)
@@ -62,7 +63,7 @@ export function MapScene() {
   // ---- GeoJSON for every overlay source ----
   const data = useMemo(() => {
     const empty = fc([])
-    if (!original) return { routes: empty, before: empty, stops: empty, links: empty, from: empty, to: empty, official: empty, suggested: empty }
+    if (!original || !inWorkspace) return { routes: empty, before: empty, stops: empty, links: empty, from: empty, to: empty, official: empty, suggested: empty }
 
     const corrById = new Map(corrections.map((c) => [c.locationId, c]))
     const fixMode = mode === 'fix'
@@ -142,7 +143,7 @@ export function MapScene() {
       }
     }
     return { routes, before, stops, links, from, to, official, suggested }
-  }, [original, orderDs, corrections, decisions, compare, batchSize, mode, phase, routesDone, cursor, selectedId, selectedRoute, selectedRouteId, results, view])
+  }, [inWorkspace, original, orderDs, corrections, decisions, compare, batchSize, mode, phase, routesDone, cursor, selectedId, selectedRoute, selectedRouteId, results, view])
 
   useEffect(() => {
     if (!map || !map.getSource('routes')) return
@@ -168,7 +169,7 @@ export function MapScene() {
   const lastFitKey = useRef('')
 
   useEffect(() => {
-    if (!map) return
+    if (!map || !inWorkspace) return
     let key = ''
     let points: LatLon[] = []
     let maxZoom = 14.5
@@ -201,7 +202,7 @@ export function MapScene() {
     if (!points.length || key === lastFitKey.current) return
     lastFitKey.current = key
     fitPoints(map, points, { maxZoom })
-  }, [map, mode, phase, cursor, selectedId, corrections, selectedRoute, original, allPoints, fitNonce])
+  }, [map, inWorkspace, mode, phase, cursor, selectedId, corrections, selectedRoute, original, allPoints, fitNonce])
 
   // ---- Interaction: hover tooltip + click to select ----
   useEffect(() => {
