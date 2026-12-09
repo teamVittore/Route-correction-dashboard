@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { motion, useMotionValue, useSpring, useTransform, type Variants } from 'motion/react'
 import { Marker } from 'maplibre-gl'
 import { ArrowRight, LogOut, Moon, ScanLine, Library, Sun } from 'lucide-react'
-import { useAuth } from '../../store/auth'
+import { AUTH_DISABLED, useAuth } from '../../store/auth'
 import { KOLLAM, useMap } from '../../map/MapProvider'
 import { prefersReducedMotion } from '../../map/camera'
 import { isTyping } from '../../lib/hooks'
@@ -59,7 +59,7 @@ export function Landing() {
   const setScreen = useUi((s) => s.setScreen)
   const theme = useSession((s) => s.theme)
   const toggleTheme = useSession((s) => s.toggleTheme)
-  const authRequired = useAuth((s) => s.required)
+  const signedInAs = useAuth((s) => s.email)
   const logout = useAuth((s) => s.logout)
   const center = useMapCenter()
   const [leaving, setLeaving] = useState<Exclude<Screen, 'landing'> | null>(null)
@@ -125,12 +125,12 @@ export function Landing() {
           >
             {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
           </button>
-          {authRequired && (
+          {!AUTH_DISABLED && (
             <button
-              onClick={() => void logout()}
+              onClick={logout}
               className="frost frost-quiet frost-hover flex size-9 items-center justify-center rounded-full text-ink-2 hover:text-ink"
-              aria-label="Sign out"
-              title="Sign out"
+              aria-label={signedInAs ? `Sign out ${signedInAs}` : 'Sign out'}
+              title={signedInAs ? `Signed in as ${signedInAs}. Sign out` : 'Sign out'}
               data-testid="sign-out"
             >
               <LogOut className="size-4" />

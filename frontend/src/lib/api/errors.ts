@@ -1,5 +1,5 @@
 import axios from 'axios'
-import { isGateRejection } from '../../store/auth'
+import { authToken, SIGNED_OUT_MESSAGE } from '../../store/auth'
 
 export type FriendlyError = {
   title: string
@@ -27,8 +27,8 @@ export function toFriendlyError(err: unknown, ctx: Ctx = 'generic'): FriendlyErr
       action: 'reconnect',
     }
   }
-  if (status === 401 && isGateRejection(err.response.data)) {
-    return { status, title: 'Signed out', message: 'Your dashboard session ended. Reload the page and sign in again.', action: 'none' }
+  if (status === 401 && authToken()) {
+    return { status, title: 'Sign-in not accepted', message: SIGNED_OUT_MESSAGE, action: 'none' }
   }
   switch (status) {
     case 401:

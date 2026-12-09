@@ -1,7 +1,7 @@
 import axios from 'axios'
 import { API_PREFIX } from './client'
 import { useSession } from '../../store/session'
-import { isGateRejection } from '../../store/auth'
+import { authToken, SIGNED_OUT_MESSAGE } from '../../store/auth'
 
 /**
  * Read-only route/stop export from the internal server's database
@@ -14,7 +14,8 @@ export type RouteSummary = { route_id: number; route_name: string | null; stop_c
 export function db() {
   const s = useSession.getState()
   const instance = axios.create({ baseURL: s.baseUrl.replace(/\/+$/, '') + API_PREFIX, timeout: 120_000 })
-  if (s.token) instance.defaults.headers.common.token = s.token
+  const token = s.token || authToken()
+  if (token) instance.defaults.headers.common.token = token
   return instance
 }
 
@@ -52,7 +53,7 @@ export function describeDbError(e: unknown): string {
   if (axios.isAxiosError(e)) {
     const st = e.response?.status
     if (!e.response) return 'Could not reach the internal server. Is it running on http://127.0.0.1:8000?'
-    if (st === 401 && isGateRejection(e.response.data)) return 'Your dashboard session ended. Reload the page and sign in again.'
+    if (st === 401 && authToken()) return SIGNED_OUT_MESSAGE
     if (st === 401 || st === 422) return 'The server rejected the token. Check JWT_TOKEN in frontend/.env (restart npm run dev after changing it).'
     if (st === 404) return 'The route-correction endpoints were not found on the server. Restart it so it picks up the new router.'
     if (st && st >= 500) return 'The server or proxy failed. Make sure the internal server is running on http://127.0.0.1:8000, then retry.'

@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { createApiClient, GEMINI_KEY_PLACEHOLDER } from '../lib/api/client'
 import { mockSettings, type MockScenario } from '../lib/mock/server'
+import { authToken } from './auth'
 
 type Theme = 'dark' | 'light'
 
@@ -54,13 +55,14 @@ export function effectiveCredentials() {
   const s = useSession.getState()
   return {
     // Live + dev: the bridge adds the JWT header and swaps the placeholder for GEMINI_API_KEY.
-    token: s.token || (s.mock ? 'mock-jwt' : ''),
+    // A token pasted in Connection settings wins over the signed-in one.
+    token: s.token || authToken() || (s.mock ? 'mock-jwt' : ''),
     apiKey: s.apiKey || (s.mock ? 'mock-gemini-key' : s.dev?.hasGemini ? GEMINI_KEY_PLACEHOLDER : ''),
   }
 }
 
 export function isConnected(s: Pick<SessionState, 'mock' | 'token' | 'apiKey' | 'dev'>) {
-  return s.mock || ((!!s.token || !!s.dev?.hasJwt) && (!!s.apiKey || !!s.dev?.hasGemini))
+  return s.mock || ((!!s.token || !!authToken() || !!s.dev?.hasJwt) && (!!s.apiKey || !!s.dev?.hasGemini))
 }
 
 /** In dev, learn which credentials frontend/.env provides. */

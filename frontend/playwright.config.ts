@@ -27,7 +27,7 @@ export default defineConfig({
     url: `http://localhost:${PORT}`,
     reuseExistingServer: true,
     // The tests drive the app itself, not the sign-in screen.
-    env: { DASHBOARD_PASSWORD: '' },
+    env: { VITE_AUTH_DISABLED: '1' },
     timeout: 60_000,
   },
 })
