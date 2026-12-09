@@ -16,7 +16,11 @@ export type Plot = {
   title: string
   subtitle: string
   routes: LedgerRoute[]
+  /** What was plotted, so the page address can name it. */
+  source: PlotSource
 }
+
+export type PlotSource = { kind: 'route' | 'district'; id: number }
 
 type LedgerState = {
   status: Status
@@ -26,17 +30,34 @@ type LedgerState = {
   sample: boolean
   district: number | 'all'
   route: number | 'all'
+  /** Which routes the list shows, by how many of their stops have corrected coordinates. */
+  progress: Progress
   plotted: Plot | null
   /** Focused stop inside the plot, by stopKey. */
   focusStop: string | null
+  /** Which side of the correction the map shows: both overlaid, only the original, or only the corrected. */
+  compare: Compare
   load: () => Promise<void>
   loadSample: () => void
   setFilter: (p: { district?: number | 'all'; route?: number | 'all' }) => void
+  setProgress: (p: Progress) => void
   /** Plots the current filter: the chosen route, or every route of the chosen district. */
   preview: () => Promise<void>
   plotRoute: (routeId: number) => Promise<void>
+  plotDistrict: (districtId: number) => Promise<void>
   plot: (p: null) => void
   focus: (key: string | null) => void
+  setCompare: (c: Compare) => void
+}
+
+export type Compare = 'both' | 'before' | 'after'
+
+/** none: no stop corrected yet · partial: some stops corrected · done: every stop corrected. */
+export type Progress = 'all' | 'none' | 'partial' | 'done'
+
+export function routeProgress(r: Pick<CorrectedRouteSummary, 'stop_count' | 'corrected_count'>): Exclude<Progress, 'all'> {
+  if (!r.corrected_count) return 'none'
+  return r.corrected_count >= r.stop_count ? 'done' : 'partial'
 }
 
 let ctrl: AbortController | null = null
@@ -62,19 +83,20 @@ export const districtLabel = (s: Pick<CorrectedRouteSummary, 'district_id' | 'di
 
 export const useLedger = create<LedgerState>()((set, get) => {
   async function plotFiltered(filter: { districtId?: number; routeIds?: number[] }, title: string, subtitle: string) {
+    const source: PlotSource = filter.routeIds ? { kind: 'route', id: filter.routeIds[0] } : { kind: 'district', id: filter.districtId! }
     plotCtrl?.abort()
     plotCtrl = new AbortController()
     const signal = plotCtrl.signal
-    set({ plotted: { status: 'loading', error: '', title, subtitle, routes: [] }, focusStop: null })
+    set({ plotted: { status: 'loading', error: '', title, subtitle, routes: [], source }, focusStop: null })
     try {
       const rows = get().sample
         ? sampleRows.filter((r) => (!filter.districtId || r.district_id === filter.districtId) && (!filter.routeIds || filter.routeIds.includes(r.route_id)))
         : await fetchCorrectedRows(filter, signal)
       const routes = groupLedger(rows)
-      set({ plotted: { status: 'ready', error: '', title, subtitle, routes } })
+      set({ plotted: { status: 'ready', error: '', title, subtitle, routes, source } })
     } catch (e) {
       if (axios.isCancel(e)) return
-      set({ plotted: { status: 'error', error: describeLedgerError(e), title, subtitle, routes: [] } })
+      set({ plotted: { status: 'error', error: describeLedgerError(e), title, subtitle, routes: [], source } })
     }
   }
 
@@ -85,8 +107,10 @@ export const useLedger = create<LedgerState>()((set, get) => {
     sample: false,
     district: 'all',
     route: 'all',
+    progress: 'all',
     plotted: null,
     focusStop: null,
+    compare: 'both',
     load: async () => {
       if (useSession.getState().mock) return get().loadSample()
       ctrl?.abort()
@@ -104,7 +128,14 @@ export const useLedger = create<LedgerState>()((set, get) => {
     loadSample: () => {
       ctrl?.abort()
       sampleRows = buildSampleCorrectedRows()
-      set({ status: 'ready', error: '', sample: true, summary: summarize(sampleRows), district: 'all', route: 'all' })
+      const summary = summarize(sampleRows)
+      // Keep filters (e.g. from the page address) that exist in the sample; drop the rest.
+      const { district, route } = get()
+      set({
+        status: 'ready', error: '', sample: true, summary,
+        district: district !== 'all' && summary.some((r) => r.district_id === district) ? district : 'all',
+        route: route !== 'all' && summary.some((r) => r.route_id === route) ? route : 'all',
+      })
     },
     setFilter: (p) => set((s) => {
       const district = p.district ?? s.district
@@ -113,22 +144,25 @@ export const useLedger = create<LedgerState>()((set, get) => {
       if (p.district !== undefined && route !== 'all' && district !== 'all' && s.summary.find((r) => r.route_id === route)?.district_id !== district) route = 'all'
       return { district, route }
     }),
+    setProgress: (progress) => set({ progress }),
     preview: async () => {
       const { district, route, summary } = get()
       if (route !== 'all') {
         const r = summary.find((x) => x.route_id === route)
         return plotFiltered({ routeIds: [route] }, r?.route_name?.trim() || `Route ${route}`, `${districtLabel(r)} · Route ${route}`)
       }
-      if (district !== 'all') {
-        const rs = summary.filter((x) => x.district_id === district)
-        return plotFiltered({ districtId: district }, districtLabel(rs[0] ?? { district_id: district, district_name: null }), `All ${rs.length} route${rs.length === 1 ? '' : 's'} in the district`)
-      }
+      if (district !== 'all') return get().plotDistrict(district)
+    },
+    plotDistrict: async (districtId) => {
+      const rs = get().summary.filter((x) => x.district_id === districtId)
+      return plotFiltered({ districtId }, districtLabel(rs[0] ?? { district_id: districtId, district_name: null }), `All ${rs.length} route${rs.length === 1 ? '' : 's'} in the district`)
     },
     plotRoute: async (routeId) => {
       const r = get().summary.find((x) => x.route_id === routeId)
       return plotFiltered({ routeIds: [routeId] }, r?.route_name?.trim() || `Route ${routeId}`, `${districtLabel(r)} · Route ${routeId}`)
     },
-    plot: () => { plotCtrl?.abort(); set({ plotted: null, focusStop: null }) },
+    plot: () => { plotCtrl?.abort(); set({ plotted: null, focusStop: null, compare: 'both' }) },
     focus: (focusStop) => set({ focusStop }),
+    setCompare: (compare) => set({ compare }),
   }
 })

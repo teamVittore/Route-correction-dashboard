@@ -80,16 +80,18 @@ export function Kbd({ children }: { children: ReactNode }) {
 
 /* ---------- Segmented: bordered cells ---------- */
 export function Segmented<T extends string>({
-  value, onChange, options, label, size = 'md',
+  value, onChange, options, label, size = 'md', full = false,
 }: {
   value: T
   onChange: (v: T) => void
   options: { value: T; label: ReactNode; icon?: ReactNode }[]
   label: string
   size?: 'sm' | 'md'
+  /** Stretch to the container's width, options sharing it equally. */
+  full?: boolean
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex divide-x divide-rule-strong rounded-[2px] border border-rule-strong">
+    <div role="radiogroup" aria-label={label} className={clsx('divide-x divide-rule-strong rounded-[2px] border border-rule-strong', full ? 'flex w-full' : 'inline-flex')}>
       {options.map((o) => {
         const active = o.value === value
         return (
@@ -100,6 +102,7 @@ export function Segmented<T extends string>({
             onClick={() => onChange(o.value)}
             className={clsx(
               'inline-flex items-center gap-1.5 font-cond font-semibold transition-colors',
+              full && 'min-w-0 flex-1 justify-center',
               size === 'sm' ? 'h-7 px-2.5 text-xs' : 'h-8 px-3.5 text-[13px]',
               active ? 'bg-ink text-paper' : 'text-ink-2 hover:bg-mark-soft hover:text-ink',
             )}

@@ -162,3 +162,44 @@ test('Gemini rate limits are waited out and the run still completes', async ({ p
   await expect(page.getByRole('complementary', { name: 'Review corrections' })).toBeVisible({ timeout: 120_000 })
   await expect(page.getByRole('heading', { name: '7 stops moved' })).toBeVisible()
 })
+
+test('routes already in route_stop_corrections are labelled and left out of bulk loads', async ({ page }) => {
+  const { buildSampleCsv } = await import('../src/lib/mock/sampleData')
+  const ids = [...new Set(buildSampleCsv().trim().split(/\r?\n/).slice(1).map((l) => Number(l.split(',')[0])))]
+  const done = ids[0]
+  await openApp(page, { updatedRoutes: [done] })
+  let requested: string | null = 'unset'
+  page.on('request', (r) => { if (r.url().includes('/route-stops?')) requested = new URL(r.url()).searchParams.get('route_ids') })
+
+  await page.getByLabel('District').selectOption({ label: 'TEST KOLLAM' })
+  const list = page.getByRole('list', { name: 'Routes in district' })
+  await expect(list.getByTestId('route-updated')).toHaveCount(1)
+  await expect(list.getByRole('listitem').filter({ has: page.getByTestId('route-updated') })).toContainText(String(done))
+
+  // Status filter: only the updated route, then only the rest.
+  const filter = page.getByTestId('db-status-filter')
+  await filter.getByRole('radio', { name: /^Updated/ }).click()
+  await expect(list.getByRole('listitem')).toHaveCount(1)
+  await filter.getByRole('radio', { name: /^Not updated/ }).click()
+  await expect(list.getByRole('listitem')).toHaveCount(11)
+  await expect(list.getByTestId('route-updated')).toHaveCount(0)
+  await filter.getByRole('radio', { name: /^All/ }).click()
+  await expect(list.getByRole('listitem')).toHaveCount(12)
+
+  // Nothing ticked: every route except the updated one.
+  await expect(page.getByTestId('db-load')).toContainText('Load 11 routes')
+  // Bulk tick skips it too.
+  await page.getByTestId('db-pick-all').click()
+  await expect(page.getByText('11 of 12 picked')).toBeVisible()
+  if (process.env.LEDGER_SHOTS) await page.getByTestId('db-picker').screenshot({ path: `${process.env.LEDGER_SHOTS}/picker.png` })
+  const row = list.getByRole('listitem').filter({ has: page.getByTestId('route-updated') })
+  await expect(row.getByRole('checkbox')).not.toBeChecked()
+  // It can still be ticked by hand.
+  await row.getByRole('checkbox').check()
+  await expect(page.getByTestId('db-load')).toContainText('Load 12 routes')
+  await row.getByRole('checkbox').uncheck()
+
+  await page.getByTestId('db-load').click()
+  await expect(page.getByRole('complementary', { name: 'Fix stops' })).toBeVisible()
+  expect(requested?.split(',').map(Number).sort((a, b) => a - b)).toEqual(ids.filter((i) => i !== done).sort((a, b) => a - b))
+})

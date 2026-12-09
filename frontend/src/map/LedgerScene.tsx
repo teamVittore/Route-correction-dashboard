@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useMap } from './MapProvider'
 import { setSource } from './layers'
 import { isMobile, prefersReducedMotion } from './camera'
@@ -24,6 +24,7 @@ export function LedgerScene() {
   const screen = useUi((s) => s.screen)
   const plotted = useLedger((s) => s.plotted)
   const focusStop = useLedger((s) => s.focusStop)
+  const compare = useLedger((s) => s.compare)
   const shown: LedgerRoute[] | null = screen === 'ledger' && plotted?.status === 'ready' && plotted.routes.length ? plotted.routes : null
 
   const data = useMemo(() => {
@@ -34,18 +35,26 @@ export function LedgerScene() {
     const stops = shown.flatMap((r) => r.stops)
     const moved = shown.flatMap((r) => r.moved)
     const isFocus = (s: Parameters<typeof stopKey>[0]) => stopKey(s) === focusStop
+    const changed = shown.filter((r) => r.moved.length)
+    const unchanged = shown.filter((r) => !r.moved.length)
+    const plain = stops.filter((s) => !s.to).map((s) => point(ll(s.from), { kind: 'stop', name: s.name }))
+    const fromPts = moved.map((s) => point(ll(s.from), { kind: 'from', name: s.name, focus: isFocus(s) }))
+    const toPts = moved.map((s) => point(ll(s.to!), { kind: 'to', name: s.name, focus: isFocus(s) }))
+    const original = changed.map((r) => line(r.stops.map((s) => ll(s.from))))
+    if (compare === 'before') {
+      // Only the original positions; routes that never changed keep their usual line.
+      return { before: fc(original), after: fc(unchanged.map((r) => line(r.stops.map((s) => ll(s.from))))), moves: fc([]), stops: fc([...plain, ...fromPts]) }
+    }
+    const after = fc(shown.map((r) => line(r.stops.map((s) => ll(s.to ?? s.from)))))
+    if (compare === 'after') return { before: fc([]), after, moves: fc([]), stops: fc([...plain, ...toPts]) }
     return {
       // Before is drawn only for routes that changed; unchanged routes are just the "after" line.
-      before: fc(shown.filter((r) => r.moved.length).map((r) => line(r.stops.map((s) => ll(s.from))))),
-      after: fc(shown.map((r) => line(r.stops.map((s) => ll(s.to ?? s.from))))),
+      before: fc(original),
+      after,
       moves: fc(moved.map((s) => line([ll(s.from), ll(s.to!)], { focus: isFocus(s) }))),
-      stops: fc([
-        ...stops.filter((s) => !s.to).map((s) => point(ll(s.from), { kind: 'stop', name: s.name })),
-        ...moved.map((s) => point(ll(s.from), { kind: 'from', name: s.name, focus: isFocus(s) })),
-        ...moved.map((s) => point(ll(s.to!), { kind: 'to', name: s.name, focus: isFocus(s) })),
-      ]),
+      stops: fc([...plain, ...fromPts, ...toPts]),
     }
-  }, [shown, focusStop])
+  }, [shown, focusStop, compare])
 
   useEffect(() => {
     if (!map || !map.getSource('ledger-before')) return
@@ -54,6 +63,67 @@ export function LedgerScene() {
     setSource(map, 'ledger-moves', data.moves)
     setSource(map, 'ledger-stops', data.stops)
   }, [map, styleVersion, data])
+
+  // Shown on its own, the original line is drawn as boldly as the corrected one.
+  useEffect(() => {
+    if (!map || !map.getLayer('ledger-before')) return
+    const solo = compare === 'before'
+    map.setPaintProperty('ledger-before', 'line-width', solo ? 3.2 : 2)
+    map.setPaintProperty('ledger-before', 'line-opacity', solo ? 1 : 0.8)
+  }, [map, styleVersion, compare])
+
+  // Shader warm-up. The first time the ledger layers draw, WebGL compiles their programs (~250 ms
+  // in one frame), which used to land on the first "Plot" click. Instead, draw a short sample of
+  // every ledger layer under the list window when the ledger opens, then clear it after two frames.
+  const latest = useRef(data)
+  latest.current = data
+  const warmed = useRef(-1)
+  const [retry, setRetry] = useState(0)
+  useEffect(() => {
+    if (!map || screen !== 'ledger' || shown || warmed.current === styleVersion || !map.getSource('ledger-before')) return
+    // Wait for the fly-in from the globe to land: the sample must be drawn at a working zoom.
+    if (map.isMoving() || map.getZoom() < 8) {
+      const retry = () => setRetry((n) => n + 1)
+      map.once('moveend', retry)
+      return () => { map.off('moveend', retry) }
+    }
+    warmed.current = styleVersion
+    const c = map.getCenter()
+    // A few pixels long at the drift zoom: shorter segments are dropped and the dashed-line programs would not compile.
+    const a = [c.lng, c.lat], b = [c.lng + 0.003, c.lat + 0.001]
+    const seg = fc([{ type: 'Feature', properties: { focus: false }, geometry: { type: 'LineString', coordinates: [a, b] } }])
+    const pt = (kind: string): GeoJSON.Feature => ({ type: 'Feature', properties: { kind, focus: false, name: '' }, geometry: { type: 'Point', coordinates: a } })
+    const ids = ['ledger-before', 'ledger-after', 'ledger-moves', 'ledger-stops'] as const
+    setSource(map, 'ledger-before', seg)
+    setSource(map, 'ledger-after', seg)
+    setSource(map, 'ledger-moves', seg)
+    setSource(map, 'ledger-stops', fc([pt('stop'), pt('from'), pt('to')]))
+    // setData is processed in a worker: wait until each source reports its new data, then let
+    // two frames draw it (that is when the programs compile) before clearing.
+    const ready = new Set<string>()
+    let frames = 0
+    let done = false
+    const finish = () => {
+      if (done) return
+      done = true
+      map.off('render', onRender)
+      map.off('sourcedata', onData)
+      clearTimeout(timer)
+      for (const id of ids) setSource(map, id, latest.current[id.slice(7) as 'before' | 'after' | 'moves' | 'stops'])
+    }
+    const onData = (e: { sourceId?: string; isSourceLoaded?: boolean }) => {
+      if (e.sourceId && e.isSourceLoaded && (ids as readonly string[]).includes(e.sourceId)) ready.add(e.sourceId)
+    }
+    const onRender = () => {
+      if (ready.size < ids.length) return
+      if (++frames >= 3) finish()
+    }
+    map.on('sourcedata', onData)
+    map.on('render', onRender)
+    map.triggerRepaint()
+    const timer = setTimeout(finish, 3000)
+    return finish
+  }, [map, styleVersion, screen, shown, retry])
 
   // Leaving a plot: pull back out so the drift resumes over the wider network.
   const wasShown = useRef(false)

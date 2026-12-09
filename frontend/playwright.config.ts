@@ -26,6 +26,8 @@ export default defineConfig({
     command: `npx vite --port ${PORT} --strictPort --bypass-lock`,
     url: `http://localhost:${PORT}`,
     reuseExistingServer: true,
+    // The tests drive the app itself, not the sign-in screen.
+    env: { DASHBOARD_PASSWORD: '' },
     timeout: 60_000,
   },
 })

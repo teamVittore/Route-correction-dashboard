@@ -54,6 +54,7 @@
   --frost-fill: rgb(248 241 243 / 0.62);
   --frost-fill-quiet: rgb(248 241 243 / 0.46);
   --frost-fill-hover: rgb(248 241 243 / 0.78);
+  --frost-fill-moving: rgb(248 241 243 / 0.93);
   --frost-stroke: rgb(34 26 46 / 0.2);
   --frost-edge: rgb(255 255 255 / 0.38);
   --frost-edge-top: rgb(255 255 255 / 0.7);
@@ -78,6 +79,7 @@
   --frost-fill: rgb(27 23 32 / 0.6);
   --frost-fill-quiet: rgb(27 23 32 / 0.44);
   --frost-fill-hover: rgb(36 31 43 / 0.76);
+  --frost-fill-moving: rgb(27 23 32 / 0.93);
   --frost-stroke: rgb(239 230 238 / 0.16);
   --frost-edge: rgb(255 255 255 / 0.04);
   --frost-edge-top: rgb(255 255 255 / 0.12);
@@ -128,6 +130,14 @@ body {
       inset 0 0 0 1px var(--frost-edge),
       0 1px 0 rgb(0 0 0 / 0.04),
       0 24px 48px -32px rgb(18 10 28 / 0.45);
+  }
+  /* While a frosted window moves or resizes: no blur, a near-opaque fill (much cheaper per frame). */
+  .frost.frost-moving {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background-color: var(--frost-fill-moving);
+    /* The SVG-noise grain is re-rastered whenever the box resizes; drop it until the move ends. */
+    background-image: none;
   }
   .frost-quiet { background-color: var(--frost-fill-quiet); }
   .frost-hover { transition: border-color 0.2s, background-color 0.2s, transform 0.25s cubic-bezier(0.22, 1, 0.36, 1); }
@@ -197,4 +207,95 @@ body {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
   .pen-draw { stroke-dashoffset: 0; }
+}
+
+/* ---------- Ledger ---------- */
+@keyframes ledger-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+/* Replays each time the list is shown again (display: none -> flex). */
+.ledger-fade-in { animation: ledger-in 0.32s 0.12s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.ledger-row {
+  animation: ledger-in 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 50px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ledger-fade-in, .ledger-row { animation: none; }
+}
+
+/* ---------- Landing: glass over the globe ---------- */
+/* The centre panel: stronger blur than a window so the globe reads as light and colour behind it. */
+.frost.glass-panel {
+  -webkit-backdrop-filter: blur(26px) saturate(1.25);
+  backdrop-filter: blur(26px) saturate(1.25);
+  background-color: color-mix(in oklab, var(--paper) 36%, transparent);
+  box-shadow:
+    inset 0 1px 0 var(--frost-edge-top),
+    inset 0 0 0 1px var(--frost-edge),
+    0 40px 80px -40px rgb(18 10 28 / 0.45);
+}
+/* A hairline of light along the panel's rim, brighter at the top. */
+.glass-panel::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(160deg, color-mix(in oklab, white 70%, transparent), transparent 40%, transparent 70%, color-mix(in oklab, var(--mark) 45%, transparent));
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+.dark .glass-panel::before {
+  background: linear-gradient(160deg, rgb(255 255 255 / 0.22), transparent 40%, transparent 70%, color-mix(in oklab, var(--mark) 60%, transparent));
+}
+/* Option tiles: glass on glass, a touch lighter. */
+.glass-tile {
+  background: color-mix(in oklab, var(--paper) 40%, transparent);
+  border: 1px solid var(--frost-stroke);
+  box-shadow: inset 0 1px 0 var(--frost-edge-top);
+  transition: border-color 0.25s, background-color 0.25s, box-shadow 0.25s;
+}
+.glass-tile:hover, .glass-tile:focus-visible {
+  border-color: color-mix(in oklab, var(--mark) 55%, transparent);
+  background: color-mix(in oklab, var(--paper) 58%, transparent);
+  box-shadow: inset 0 1px 0 var(--frost-edge-top), 0 18px 40px -24px color-mix(in oklab, var(--mark) 60%, transparent);
+}
+/* The light that follows the pointer. */
+.glass-spot {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.3s;
+  background: radial-gradient(260px circle at var(--mx, 50%) var(--my, 50%), color-mix(in oklab, var(--mark) 16%, transparent), transparent 70%);
+  pointer-events: none;
+}
+.glass-tile:hover .glass-spot { opacity: 1; }
+/* Accent word: brand ink with a soft sheen. */
+.glass-ink {
+  background: linear-gradient(100deg, var(--mark) 0%, color-mix(in oklab, var(--mark) 55%, #c4a1ff) 50%, var(--mark) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Kollam pin on the globe */
+.globe-pin { position: relative; width: 14px; height: 14px; pointer-events: none; }
+.globe-pin-dot { position: absolute; inset: 3px; border-radius: 9999px; background: var(--mark); box-shadow: 0 0 0 2px var(--paper); }
+.globe-pin-ring { position: absolute; inset: -6px; border-radius: 9999px; border: 1.5px solid var(--mark); animation: globe-pin 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite; }
+.globe-pin-label {
+  position: absolute; left: 18px; top: 50%; transform: translateY(-50%);
+  font: 600 10.5px/1 var(--font-cond); letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--ink); white-space: nowrap;
+  padding: 3px 6px; border-radius: 9999px; border: 1px solid var(--frost-stroke);
+  background: color-mix(in oklab, var(--paper) 70%, transparent);
+}
+@keyframes globe-pin { 0% { transform: scale(0.4); opacity: 1; } 100% { transform: scale(1.6); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .globe-pin-ring { animation: none; opacity: 0.5; } }
+
+/* Software WebGL (no GPU): no live blur over the map, a solid-enough fill instead. */
+.soft-gl .frost.glass-panel {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background-color: color-mix(in oklab, var(--paper) 86%, transparent);
 }

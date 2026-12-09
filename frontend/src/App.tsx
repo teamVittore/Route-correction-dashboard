@@ -1,10 +1,10 @@
 import { useEffect } from 'react'
 import { AnimatePresence, MotionConfig } from 'motion/react'
-import { KOLLAM, MapProvider, useMap } from './map/MapProvider'
+import { KOLLAM, MapProvider, setGlobe, useMap } from './map/MapProvider'
 import { MapScene } from './map/MapScene'
 import { LedgerScene } from './map/LedgerScene'
-import { useMapDrift } from './map/drift'
-import { mapPadding, prefersReducedMotion } from './map/camera'
+import { useGlobeSpin, useMapDrift } from './map/drift'
+import { isSoftwareGl, mapPadding, prefersReducedMotion, worldView } from './map/camera'
 import { Landing } from './features/landing/Landing'
 import { Ledger } from './features/ledger/Ledger'
 import { TopBar } from './features/shell/TopBar'
@@ -94,21 +94,62 @@ export default function App() {
   )
 }
 
-/** Background drift on the landing and ledger screens; settles the camera when the workspace opens. */
+/**
+ * Camera between screens: the landing shows the whole globe turning; the workspace and the
+ * ledger fly down to Kollam (a long arc from the globe, a short glide otherwise).
+ */
 function CameraDirector() {
   const { map } = useMap()
   const screen = useUi((s) => s.screen)
   const plotted = useLedger((s) => !!s.plotted)
-  useMapDrift(screen === 'landing' || (screen === 'ledger' && !plotted))
+  useGlobeSpin(screen === 'landing')
+  useMapDrift(screen === 'ledger' && !plotted)
+
+  // Globe on for the landing; off once a working view has landed (zoom 6+ is flat anyway).
+  const { styleVersion } = useMap()
+  useEffect(() => {
+    if (!map || !styleVersion) return
+    if (screen === 'landing') return setGlobe(map, true)
+    const off = () => {
+      if (useUi.getState().screen === 'landing' || map.getZoom() < 6) return
+      if (JSON.stringify(map.getProjection()?.type) !== '"mercator"') setGlobe(map, false)
+    }
+    // This runs before the camera effect starts the flight down, so the map is usually still a
+    // zoomed-out globe here: keep listening until a move ends at a working zoom.
+    off()
+    map.on('moveend', off)
+    return () => { map.off('moveend', off) }
+  }, [map, screen, styleVersion])
 
   useEffect(() => {
-    if (!map || screen !== 'workspace') return
-    if (useData.getState().original) {
+    if (!map) return
+    // Without a GPU these long flights render at a few frames a second; cut straight to the view.
+    const reduce = prefersReducedMotion() || isSoftwareGl()
+    if (screen === 'landing') {
+      const view = worldView(map.getZoom() > 5 ? KOLLAM[0] : map.getCenter().lng)
+      const far = map.getZoom() > 5
+      if (far) map.flyTo({ ...view, bearing: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: reduce ? 0 : 2600, curve: 1.6, essential: true })
+      else map.easeTo({ ...view, bearing: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: reduce ? 0 : 2400, easing: (t) => 1 - Math.pow(1 - t, 3), essential: true })
+      return
+    }
+    const fromGlobe = map.getZoom() < 6
+    if (screen === 'ledger') {
+      if (fromGlobe) map.flyTo({ center: KOLLAM, zoom: 10.8, bearing: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: reduce ? 0 : 2800, curve: 1.6, essential: true })
+      return
+    }
+    // Workspace
+    if (useData.getState().original && !fromGlobe) {
       useUi.getState().refit()
       return
     }
-    // Glide from the drifting view to the working view, north-up and clear of the side panel.
-    map.easeTo({ center: KOLLAM, zoom: 11.2, bearing: 0, padding: mapPadding(), duration: prefersReducedMotion() ? 0 : 1700, essential: true })
+    const to = { center: KOLLAM, zoom: 11.2, bearing: 0, padding: mapPadding(), essential: true }
+    if (fromGlobe) {
+      map.flyTo({ ...to, duration: reduce ? 0 : 2800, curve: 1.6 })
+      if (useData.getState().original) map.once('moveend', () => useUi.getState().refit())
+    } else {
+      // Glide from the drifting view to the working view, north-up and clear of the side panel.
+      map.easeTo({ ...to, duration: reduce ? 0 : 1700 })
+    }
   }, [map, screen])
 
   useEffect(() => {

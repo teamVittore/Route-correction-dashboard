@@ -1,18 +1,21 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { AnimatePresence, motion } from 'motion/react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { motion } from 'motion/react'
+import { useShallow } from 'zustand/react/shallow'
 import clsx from 'clsx'
 import { AlertCircle, ArrowLeft, ArrowRight, Database, Eye, LoaderCircle, MapPinned, RotateCw, Upload, X } from 'lucide-react'
-import { districtLabel, useLedger, type Plot } from '../../store/ledger'
+import { districtLabel, routeProgress, useLedger, type Compare, type Plot, type Progress } from '../../store/ledger'
 import { useUi } from '../../store/ui'
 import { isMobile, prefersReducedMotion } from '../../map/camera'
 import { LEDGER_DOCK } from '../../map/LedgerScene'
 import { formatDistance } from '../../lib/geo'
 import { isTyping } from '../../lib/hooks'
 import { stopKey, type CorrectedRouteSummary } from '../../lib/api/corrections'
-import { Badge, Button, IconButton, SmoothScroll, Stat } from '../../components/ui'
+import { Badge, Button, IconButton, Kbd, Segmented, SmoothScroll, Stat } from '../../components/ui'
+import { Select } from '../../components/Select'
 import { readCorrectedFile, UPLOAD_ACCEPT, UploadPanel, type Picked } from './UploadCorrected'
 
-const SPRING = { type: 'spring', stiffness: 150, damping: 24, mass: 0.9 } as const
+/** A tween, not a spring: no long settling tail of tiny width/height changes (each one is a reflow). */
+const MOVE = { duration: 0.55, ease: [0.22, 1, 0.36, 1] } as const
 
 function useViewport() {
   const [v, setV] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }))
@@ -38,7 +41,7 @@ export function Ledger() {
 
   useEffect(() => { if (status === 'idle') void load() }, [status, load])
 
-  const close = () => { plot(null); setScreen('landing') }
+  const close = useCallback(() => { plot(null); setScreen('landing') }, [plot, setScreen])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -48,7 +51,11 @@ export function Ledger() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  })
+  }, [plot, close])
+
+  // While the window moves and resizes, the frosted blur is swapped for a near-opaque fill:
+  // re-blurring the map behind a resizing window every frame is what made the move stutter.
+  const [moving, setMoving] = useState(false)
 
   const docked = !!plotted
   const mobile = isMobile()
@@ -80,17 +87,24 @@ export function Ledger() {
         role="dialog"
         aria-modal={!docked}
         aria-label={plotted ? `${plotted.title} plot` : 'Correction ledger'}
-        className="frost fixed z-40 flex flex-col overflow-hidden rounded-[5px]"
-        initial={{ ...rect, opacity: 0, y: 24, scale: 0.97 }}
-        animate={{ ...rect, opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 16, scale: 0.98, transition: { duration: 0.25 } }}
-        transition={reduce ? { duration: 0 } : SPRING}
+        // Position is a transform (x / y, composited); only width / height cause layout.
+        className={clsx('frost fixed left-0 top-0 z-40 flex flex-col overflow-hidden rounded-[5px]', moving && 'frost-moving')}
+        initial={{ x: rect.left, y: rect.top + 24, width: rect.width, height: rect.height, opacity: 0, scale: 0.97 }}
+        animate={{ x: rect.left, y: rect.top, width: rect.width, height: rect.height, opacity: 1, scale: 1 }}
+        exit={{ opacity: 0, y: rect.top + 16, scale: 0.98, transition: { duration: 0.25 } }}
+        transition={reduce ? { duration: 0 } : MOVE}
+        onAnimationStart={() => setMoving(true)}
+        onAnimationComplete={() => setMoving(false)}
+        style={{ willChange: 'transform, width, height' }}
         data-testid="ledger-window"
         data-docked={docked}
       >
-        <AnimatePresence mode="wait" initial={false}>
-          {plotted ? <PlotView key={`plot-${plotted.title}-${plotted.subtitle}`} plot={plotted} /> : <ListView key="list" onClose={close} />}
-        </AnimatePresence>
+        {/* The list stays mounted while a plot is shown (display: none), so going back does not
+            rebuild the table, its scroll position or the upload state. */}
+        <div className={clsx('min-h-0 flex-1 flex-col', docked ? 'hidden' : 'ledger-fade-in flex')}>
+          <ListView onClose={close} />
+        </div>
+        {plotted && <PlotView key={`plot-${plotted.title}-${plotted.subtitle}`} plot={plotted} />}
       </motion.section>
     </>
   )
@@ -98,15 +112,18 @@ export function Ledger() {
 
 const fade = {
   initial: { opacity: 0, y: 6 },
-  animate: { opacity: 1, y: 0, transition: { duration: 0.3, delay: 0.12 } },
-  exit: { opacity: 0, transition: { duration: 0.14 } },
+  animate: { opacity: 1, y: 0, transition: { duration: 0.3, delay: 0.18 } },
 }
 
-const selectCls = 'h-8 max-w-[260px] rounded-[2px] border border-rule-strong bg-transparent px-2 text-[13px] text-ink'
 
 /* ---------------- Filters + list of routes in the table ---------------- */
-function ListView({ onClose }: { onClose: () => void }) {
-  const s = useLedger()
+const ListView = memo(function ListView({ onClose }: { onClose: () => void }) {
+  // Only what the list shows: focusing stops or loading a plot does not re-render it.
+  const s = useLedger(useShallow((st) => ({
+    status: st.status, error: st.error, summary: st.summary, sample: st.sample, district: st.district, route: st.route,
+    progress: st.progress, setProgress: st.setProgress,
+    load: st.load, loadSample: st.loadSample, setFilter: st.setFilter, preview: st.preview,
+  })))
   const summary = s.summary
 
   const districts = useMemo(() => {
@@ -114,8 +131,19 @@ function ListView({ onClose }: { onClose: () => void }) {
     for (const r of summary) if (r.district_id !== null && !m.has(r.district_id)) m.set(r.district_id, r)
     return [...m.values()].sort((a, b) => districtLabel(a).localeCompare(districtLabel(b)))
   }, [summary])
+  const districtCounts = useMemo(() => {
+    const m = new Map<number, number>()
+    for (const r of summary) if (r.district_id !== null) m.set(r.district_id, (m.get(r.district_id) ?? 0) + 1)
+    return m
+  }, [summary])
   const inDistrict = useMemo(() => summary.filter((r) => s.district === 'all' || r.district_id === s.district), [summary, s.district])
-  const rows = useMemo(() => inDistrict.filter((r) => s.route === 'all' || r.route_id === s.route), [inDistrict, s.route])
+  const selected = useMemo(() => inDistrict.filter((r) => s.route === 'all' || r.route_id === s.route), [inDistrict, s.route])
+  const progressCounts = useMemo(() => {
+    const c: Record<Progress, number> = { all: selected.length, none: 0, partial: 0, done: 0 }
+    for (const r of selected) c[routeProgress(r)]++
+    return c
+  }, [selected])
+  const rows = useMemo(() => s.progress === 'all' ? selected : selected.filter((r) => routeProgress(r) === s.progress), [selected, s.progress])
   const corrected = rows.reduce((n, r) => n + r.corrected_count, 0)
   const canPreview = s.route !== 'all' || s.district !== 'all'
 
@@ -130,7 +158,7 @@ function ListView({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <motion.div {...fade} className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-start gap-3 px-6 pb-4 pt-5 sm:px-7">
         <div className="min-w-0 flex-1">
           <p className="label flex items-center gap-2">
@@ -156,20 +184,34 @@ function ListView({ onClose }: { onClose: () => void }) {
 
       {s.status === 'ready' && !picked && summary.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-y border-rule px-6 py-3 sm:px-7">
-          <label className="flex items-center gap-2">
+          <div className="flex items-center gap-2">
             <span className="label">District</span>
-            <select value={String(s.district)} onChange={(e) => s.setFilter({ district: e.target.value === 'all' ? 'all' : Number(e.target.value) })} className={selectCls} aria-label="District" data-testid="ledger-district">
-              <option value="all">All districts</option>
-              {districts.map((d) => <option key={d.district_id} value={d.district_id!}>{districtLabel(d)}</option>)}
-            </select>
-          </label>
-          <label className="flex items-center gap-2">
+            <Select
+              label="District"
+              value={s.district}
+              onChange={(v) => s.setFilter({ district: v })}
+              options={[
+                { value: 'all' as const, label: 'All districts', hint: summary.length },
+                ...districts.map((d) => ({ value: d.district_id!, label: `${districtLabel(d)} (${d.district_id})`, hint: districtCounts.get(d.district_id!) })),
+              ]}
+              className="w-[250px]"
+              testId="ledger-district"
+            />
+          </div>
+          <div className="flex items-center gap-2">
             <span className="label">Route</span>
-            <select value={String(s.route)} onChange={(e) => s.setFilter({ route: e.target.value === 'all' ? 'all' : Number(e.target.value) })} className={selectCls} aria-label="Route" data-testid="ledger-route">
-              <option value="all">All routes</option>
-              {inDistrict.map((r) => <option key={r.route_id} value={r.route_id}>{r.route_id} · {r.route_name?.trim() || `Route ${r.route_id}`}</option>)}
-            </select>
-          </label>
+            <Select
+              label="Route"
+              value={s.route}
+              onChange={(v) => s.setFilter({ route: v })}
+              options={[
+                { value: 'all' as const, label: 'All routes', hint: inDistrict.length },
+                ...inDistrict.map((r) => ({ value: r.route_id, label: `${r.route_id} · ${r.route_name?.trim() || `Route ${r.route_id}`}` })),
+              ]}
+              className="w-[300px]"
+              testId="ledger-route"
+            />
+          </div>
           <Button
             variant="primary" size="sm" icon={<Eye className="size-3.5" />}
             disabled={!canPreview} onClick={() => void s.preview()}
@@ -179,6 +221,24 @@ function ListView({ onClose }: { onClose: () => void }) {
             Preview
           </Button>
           {!canPreview && <span className="text-[12px] text-ink-3">Choose a district or a route to preview</span>}
+          <div className="flex items-center gap-2" data-testid="ledger-progress">
+            <span className="label">Status</span>
+            <Segmented<Progress>
+              size="sm"
+              label="Filter routes by correction status"
+              value={s.progress}
+              onChange={s.setProgress}
+              options={([
+                ['all', 'All'],
+                ['none', 'Not updated'],
+                ['partial', 'Partly updated'],
+                ['done', 'Updated'],
+              ] as const).map(([value, label]) => ({
+                value,
+                label: <>{label} <span className="font-mono text-[10.5px] opacity-70 tabular">{progressCounts[value]}</span></>,
+              }))}
+            />
+          </div>
         </div>
       )}
 
@@ -220,15 +280,19 @@ function ListView({ onClose }: { onClose: () => void }) {
           <Notice icon={<Database className="size-5" />} title="route_stop_corrections is empty"
             text="Fill it with the INSERT in docs/sql/route_stop_corrections.sql, or upload a CSV of corrected stops."
             actions={<Button size="sm" icon={<Upload className="size-3.5" />} onClick={pickFile}>Upload corrected CSV</Button>} />
+        ) : rows.length === 0 && s.progress !== 'all' ? (
+          <Notice icon={<Database className="size-5" />} title="No routes match this status"
+            text="Every route in this selection has a different correction status."
+            actions={<Button size="sm" variant="ghost" onClick={() => s.setProgress('all')}>Show all routes</Button>} />
         ) : (
           <SummaryTable rows={rows} />
         )}
       </div>
-    </motion.div>
+    </div>
   )
-}
+})
 
-function SummaryTable({ rows }: { rows: CorrectedRouteSummary[] }) {
+const SummaryTable = memo(function SummaryTable({ rows }: { rows: CorrectedRouteSummary[] }) {
   const plotRoute = useLedger((s) => s.plotRoute)
   const cols = 'grid grid-cols-[minmax(0,1.1fr)_70px_minmax(0,2fr)_64px_84px_92px] items-center gap-3'
   return (
@@ -241,11 +305,12 @@ function SummaryTable({ rows }: { rows: CorrectedRouteSummary[] }) {
       <SmoothScroll className="min-h-0 flex-1 border-t border-rule" label="Routes in route_stop_corrections">
         <ul className="pb-2">
           {rows.slice(0, 1000).map((r, i) => (
-            <motion.li
+            // Plain elements with a CSS entrance (only the first rows are staggered), instead of one
+            // motion component per row; rows off-screen skip layout and paint (content-visibility).
+            <li
               key={r.route_id}
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0, transition: { delay: 0.15 + Math.min(i, 12) * 0.035, duration: 0.3 } }}
-              className="group border-b border-rule transition-colors hover:bg-[color-mix(in_oklab,var(--mark)_7%,transparent)]"
+              className="ledger-row group border-b border-rule transition-colors hover:bg-[color-mix(in_oklab,var(--mark)_7%,transparent)]"
+              style={i < 14 ? { animationDelay: `${120 + i * 30}ms` } : { animation: 'none' }}
             >
               <div className={clsx(cols, 'hidden px-7 py-2.5 md:grid')}>
                 <span className="truncate text-[13px] text-ink-2" title={districtLabel(r)}>{districtLabel(r)}</span>
@@ -264,14 +329,14 @@ function SummaryTable({ rows }: { rows: CorrectedRouteSummary[] }) {
                 </span>
                 <ArrowRight className="size-4 text-mark" aria-hidden />
               </button>
-            </motion.li>
+            </li>
           ))}
         </ul>
         {rows.length > 1000 && <p className="px-7 py-3 text-[12px] text-ink-3">Showing the first 1000 of {rows.length} routes. Narrow it with the district or route filter.</p>}
       </SmoothScroll>
     </div>
   )
-}
+})
 
 function Notice({ icon, title, text, actions, tone }: { icon: React.ReactNode; title: string; text: React.ReactNode; actions?: React.ReactNode; tone?: 'bad' }) {
   return (
@@ -292,12 +357,28 @@ function PlotView({ plot: p }: { plot: Plot }) {
   const plotRoute = useLedger((s) => s.plotRoute)
   const focusStop = useLedger((s) => s.focusStop)
   const focus = useLedger((s) => s.focus)
+  const compare = useLedger((s) => s.compare)
+  const setCompare = useLedger((s) => s.setCompare)
 
   const moved = useMemo(() => p.routes.flatMap((r) => r.moved).sort((a, b) => b.distance - a.distance), [p.routes])
   const stops = p.routes.reduce((n, r) => n + r.stops.length, 0)
   const maxShift = moved.reduce((m, s) => Math.max(m, s.distance), 0)
   const total = moved.reduce((m, s) => m + s.distance, 0)
   const multi = p.routes.length > 1
+  const canCompare = p.status === 'ready' && moved.length > 0
+
+  // B flips the map between the original and the corrected stops.
+  useEffect(() => {
+    if (!canCompare) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key.toLowerCase() !== 'b' || e.repeat || isTyping(e) || e.metaKey || e.ctrlKey || e.altKey || useUi.getState().paletteOpen) return
+      const c = useLedger.getState().compare
+      useLedger.getState().setCompare(c === 'before' ? 'after' : 'before')
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [canCompare])
+
   const routeName = (id: number) => p.routes.find((r) => r.routeId === id)?.routeName ?? `Route ${id}`
 
   return (
@@ -327,11 +408,30 @@ function PlotView({ plot: p }: { plot: Plot }) {
         <p className="mx-5 text-[13px] text-ink-2">No stops found for this selection.</p>
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-y border-rule px-5 py-2.5 font-mono text-[11px] text-ink-2" aria-label="Map legend">
-            {moved.length > 0 && <span className="flex items-center gap-1.5"><span className="h-[2px] w-5 bg-[repeating-linear-gradient(90deg,var(--bad)_0_4px,transparent_4px_7px)]" />Before</span>}
-            <span className="flex items-center gap-1.5"><span className="h-[3px] w-5 bg-mark" />{moved.length ? 'After' : 'Route'}</span>
-            {moved.length > 0 && <span className="flex items-center gap-1.5"><span className="size-3 rounded-full border-[1.5px] border-bad" />Old stop</span>}
-            {moved.length > 0 && <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-mark" />New stop</span>}
+          {canCompare && (
+            <div className="flex items-center gap-3 border-t border-rule px-5 py-2.5">
+              <span className="label">Map</span>
+              <Segmented<Compare>
+                size="sm"
+                label="Show on the map"
+                value={compare}
+                onChange={setCompare}
+                options={[
+                  { value: 'before', label: 'Before' },
+                  { value: 'after', label: 'After' },
+                  { value: 'both', label: 'Compare' },
+                ]}
+              />
+              <span className="ml-auto hidden font-mono text-[11px] text-ink-3 sm:inline" title="Press B to flip between before and after"><Kbd>B</Kbd> flip</span>
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-y border-rule px-5 py-2.5 font-mono text-[11px] text-ink-2" aria-label="Map legend" data-testid="ledger-legend">
+            {moved.length > 0 && compare !== 'after' && <span className="flex items-center gap-1.5"><span className="h-[2px] w-5 bg-[repeating-linear-gradient(90deg,var(--bad)_0_4px,transparent_4px_7px)]" />Before</span>}
+            {(moved.length === 0 || compare !== 'before' || p.routes.some((r) => !r.moved.length)) && (
+              <span className="flex items-center gap-1.5"><span className="h-[3px] w-5 bg-mark" />{moved.length === 0 ? 'Route' : compare === 'before' ? 'Unchanged route' : 'After'}</span>
+            )}
+            {moved.length > 0 && compare !== 'after' && <span className="flex items-center gap-1.5"><span className="size-3 rounded-full border-[1.5px] border-bad" />Old stop</span>}
+            {moved.length > 0 && compare !== 'before' && <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-mark" />New stop</span>}
           </div>
 
           <SmoothScroll className="min-h-0 flex-1" label="Moved stops">

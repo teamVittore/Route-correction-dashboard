@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { isGateRejection } from '../../store/auth'
 
 export type FriendlyError = {
   title: string
@@ -25,6 +26,9 @@ export function toFriendlyError(err: unknown, ctx: Ctx = 'generic'): FriendlyErr
       message: 'Check the server URL and your network connection. If the API is on another domain, it must allow requests from this page (CORS) or be proxied.',
       action: 'reconnect',
     }
+  }
+  if (status === 401 && isGateRejection(err.response.data)) {
+    return { status, title: 'Signed out', message: 'Your dashboard session ended. Reload the page and sign in again.', action: 'none' }
   }
   switch (status) {
     case 401:

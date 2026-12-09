@@ -8,7 +8,10 @@ export const TEST_DISTRICT = { id: 999, name: 'TEST KOLLAM' }
  * in-browser simulator for /fix-stops and /route-order, so tests never touch real servers.
  * Basemap tiles are blocked; the app falls back to a plain background.
  */
-export async function openApp(page: Page, { tiles = false, routeStopsCsv }: { tiles?: boolean; routeStopsCsv?: string } = {}) {
+export async function openApp(
+  page: Page,
+  { tiles = false, routeStopsCsv, updatedRoutes = [] }: { tiles?: boolean; routeStopsCsv?: string; updatedRoutes?: number[] } = {},
+) {
   if (!tiles) await page.route(/openfreemap\.org/, (r) => r.abort())
   await page.addInitScript(() => {
     localStorage.setItem('rc-session-v3', JSON.stringify({ state: { baseUrl: '', mock: true, theme: 'light' }, version: 0 }))
@@ -25,6 +28,10 @@ export async function openApp(page: Page, { tiles = false, routeStopsCsv }: { ti
     }
     r.fulfill({ json: [...counts].map(([id, c]) => ({ route_id: Number(id), route_name: c.name, stop_count: c.n })) })
   })
+  // route_stop_corrections: which routes already have corrected stops.
+  await page.route(/\/api\/route-correction\/corrected-routes\/summary/, (r) => r.fulfill({
+    json: updatedRoutes.map((id) => ({ district_id: TEST_DISTRICT.id, district_name: TEST_DISTRICT.name, route_id: id, route_name: '', stop_count: 10, corrected_count: 2 })),
+  }))
   await page.route(/\/api\/route-correction\/route-stops\?/, (r) => r.fulfill({ body: csv, contentType: 'text/csv' }))
   await page.goto('/', { waitUntil: 'domcontentloaded' })
   // The app opens on the landing screen; go into the workspace.

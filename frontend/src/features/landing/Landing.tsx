@@ -1,81 +1,114 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { motion, type Variants } from 'motion/react'
-import { ArrowRight, Moon, ScanLine, Library, Sun } from 'lucide-react'
-import { useMap } from '../../map/MapProvider'
+import { useEffect, useState, type ReactNode } from 'react'
+import { motion, useMotionValue, useSpring, useTransform, type Variants } from 'motion/react'
+import { Marker } from 'maplibre-gl'
+import { ArrowRight, LogOut, Moon, ScanLine, Library, Sun } from 'lucide-react'
+import { useAuth } from '../../store/auth'
+import { KOLLAM, useMap } from '../../map/MapProvider'
+import { prefersReducedMotion } from '../../map/camera'
+import { isTyping } from '../../lib/hooks'
 import { useUi, type Screen } from '../../store/ui'
 import { useSession } from '../../store/session'
+import { Kbd } from '../../components/ui'
 
 const EASE = [0.22, 1, 0.36, 1] as const
 
-/** Live centre of the drifting map, for the survey readout. */
+/** Live centre of the turning globe, for the readout. */
 function useMapCenter() {
   const { map } = useMap()
-  const [c, setC] = useState<{ lat: number; lon: number; z: number } | null>(null)
+  const [c, setC] = useState<{ lat: number; lon: number } | null>(null)
   useEffect(() => {
     if (!map) return
     let raf = 0
-    const read = () => {
+    let last = 0
+    const read = (t: number) => {
       raf = 0
+      if (t - last < 120) return void (raf = requestAnimationFrame(read)) // ~8 updates a second is plenty
+      last = t
       const p = map.getCenter()
-      setC({ lat: p.lat, lon: p.lng, z: map.getZoom() })
+      setC({ lat: p.lat, lon: p.lng })
     }
     const schedule = () => { if (!raf) raf = requestAnimationFrame(read) }
-    read()
+    schedule()
     map.on('move', schedule)
     return () => { map.off('move', schedule); cancelAnimationFrame(raf) }
   }, [map])
   return c
 }
 
+/** A pulsing pin on Kollam that turns with the globe (hidden while it is on the far side). */
+function useKollamPin() {
+  const { map } = useMap()
+  useEffect(() => {
+    if (!map) return
+    const el = document.createElement('div')
+    el.className = 'globe-pin'
+    el.innerHTML = '<span class="globe-pin-ring"></span><span class="globe-pin-dot"></span><span class="globe-pin-label">Kollam</span>'
+    el.setAttribute('aria-hidden', 'true')
+    const marker = new Marker({ element: el, opacityWhenCovered: '0' }).setLngLat(KOLLAM).addTo(map)
+    return () => { marker.remove() }
+  }, [map])
+}
+
+const fmt = (v: number, pos: string, neg: string) => `${Math.abs(v).toFixed(2)}°${v >= 0 ? pos : neg}`
+
 /**
- * Start screen: the map drifts behind a frosted wash, with two ways in.
- * The exit animation depends on where you go: into the workspace the content slides off to the
- * left (where the side panel arrives); into the ledger it settles back as the window rises.
+ * Start screen: the whole world on a slowly turning globe, a frosted glass panel in the centre
+ * with two ways in. Choosing one flies the globe down to Kollam while the glass dissolves.
  */
 export function Landing() {
   const setScreen = useUi((s) => s.setScreen)
   const theme = useSession((s) => s.theme)
   const toggleTheme = useSession((s) => s.toggleTheme)
+  const authRequired = useAuth((s) => s.required)
+  const logout = useAuth((s) => s.logout)
   const center = useMapCenter()
   const [leaving, setLeaving] = useState<Exclude<Screen, 'landing'> | null>(null)
-  const first = useRef<HTMLButtonElement>(null)
+  useKollamPin()
 
-  useEffect(() => { first.current?.focus({ preventScroll: true }) }, [])
   // Render once with the exit variant chosen, then switch screens so AnimatePresence uses it.
   useEffect(() => { if (leaving) setScreen(leaving) }, [leaving, setScreen])
 
-  const toWorkspace = leaving === 'workspace'
+  // 1 / 2 pick an option.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isTyping(e) || e.metaKey || e.ctrlKey || e.altKey || useUi.getState().paletteOpen) return
+      if (e.key === '1') setLeaving('workspace')
+      if (e.key === '2') setLeaving('ledger')
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
   const content: Variants = {
     hidden: { opacity: 0 },
-    show: { opacity: 1, transition: { staggerChildren: 0.07, delayChildren: 0.15 } },
-    exit: toWorkspace
-      ? { opacity: 0, x: -36, transition: { duration: 0.38, ease: EASE } }
-      : { opacity: 0, scale: 0.985, filter: 'blur(4px)', transition: { duration: 0.32, ease: EASE } },
+    show: { opacity: 1, transition: { staggerChildren: 0.08, delayChildren: 0.35 } },
+    exit: { opacity: 0, scale: 0.97, filter: 'blur(6px)', transition: { duration: 0.45, ease: EASE } },
   }
   const item: Variants = {
-    hidden: { opacity: 0, y: 14 },
-    show: { opacity: 1, y: 0, transition: { duration: 0.6, ease: EASE } },
+    hidden: { opacity: 0, y: 16 },
+    show: { opacity: 1, y: 0, transition: { duration: 0.7, ease: EASE } },
+  }
+  // Headline lines rise out of a mask, one after another.
+  const line: Variants = {
+    hidden: { y: '105%' },
+    show: { y: '0%', transition: { duration: 0.9, ease: EASE } },
   }
 
   return (
     <motion.div
       key="landing"
-      className="fixed inset-0 z-40 flex flex-col"
+      className="fixed inset-0 z-40 flex flex-col overflow-hidden"
       initial="hidden"
       animate="show"
       exit="exit"
       aria-label="Start"
     >
-      {/* Wash over the map: strongest behind the text, clear on the right so the map shows through. */}
+      {/* Vignette: keeps the edges calm so the globe glows in the middle. */}
       <motion.div
         aria-hidden
-        className="absolute inset-0"
-        variants={{ hidden: { opacity: 0 }, show: { opacity: 1, transition: { duration: 1 } }, exit: { opacity: 0, transition: { duration: toWorkspace ? 0.7 : 0.4 } } }}
-        style={{
-          background:
-            'linear-gradient(90deg, color-mix(in oklab, var(--paper) 86%, transparent) 0%, color-mix(in oklab, var(--paper) 55%, transparent) 46%, color-mix(in oklab, var(--paper) 8%, transparent) 100%),' +
-            'radial-gradient(ellipse 120% 90% at 70% 50%, transparent 40%, color-mix(in oklab, var(--paper) 55%, transparent) 100%)',
-        }}
+        className="pointer-events-none absolute inset-0"
+        variants={{ hidden: { opacity: 0 }, show: { opacity: 1, transition: { duration: 1.4 } }, exit: { opacity: 0, transition: { duration: 0.8 } } }}
+        style={{ background: 'radial-gradient(ellipse 80% 80% at 50% 50%, transparent 55%, color-mix(in oklab, var(--paper) 60%, transparent) 100%)' }}
       />
 
       <motion.div variants={content} className="relative flex min-h-0 flex-1 flex-col">
@@ -86,34 +119,49 @@ export function Landing() {
           <span className="cond text-[14px] font-semibold uppercase tracking-[0.08em] text-ink-2">Route correction</span>
           <button
             onClick={toggleTheme}
-            className="frost frost-quiet frost-hover ml-auto flex size-9 items-center justify-center rounded-[3px] text-ink-2 hover:text-ink"
+            className="frost frost-quiet frost-hover ml-auto flex size-9 items-center justify-center rounded-full text-ink-2 hover:text-ink"
             aria-label={theme === 'dark' ? 'Switch to paper theme' : 'Switch to night theme'}
             title={theme === 'dark' ? 'Paper theme' : 'Night theme'}
           >
             {theme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
           </button>
+          {authRequired && (
+            <button
+              onClick={() => void logout()}
+              className="frost frost-quiet frost-hover flex size-9 items-center justify-center rounded-full text-ink-2 hover:text-ink"
+              aria-label="Sign out"
+              title="Sign out"
+              data-testid="sign-out"
+            >
+              <LogOut className="size-4" />
+            </button>
+          )}
         </motion.header>
 
-        {/* Hero */}
-        <div className="flex min-h-0 flex-1 flex-col justify-center overflow-y-auto px-6 py-8 sm:px-10">
-          <div className="max-w-[720px]">
-            <motion.p variants={item} className="label flex items-center gap-2">
-              <span className="inline-block h-px w-6 bg-mark" aria-hidden />
-              Survey sheet · Bus network
+        {/* Centre: the glass panel */}
+        <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-4 py-8 sm:px-8">
+          <motion.section
+            variants={{ hidden: { opacity: 0, scale: 0.96, y: 18 }, show: { opacity: 1, scale: 1, y: 0, transition: { duration: 1, ease: EASE, delay: 0.2 } } }}
+            className="frost glass-panel relative w-full max-w-[740px] rounded-[16px] px-5 pb-5 pt-8 text-center sm:px-9 sm:pb-8 sm:pt-10"
+          >
+            <motion.p variants={item} className="label inline-flex items-center gap-2 rounded-full border border-rule px-3 py-1">
+              <span className="inline-block size-1.5 rounded-full bg-mark blink" aria-hidden />
+              Bus network · Kerala
             </motion.p>
-            <motion.h1 variants={item} className="cond mt-4 text-[clamp(38px,6.2vw,76px)] font-semibold leading-[0.98] tracking-[-0.015em] text-ink">
-              Every stop,<br />
-              <span className="text-mark">exactly</span> where<br className="sm:hidden" /> the bus stops.
-            </motion.h1>
-            <motion.p variants={item} className="mt-5 max-w-[520px] text-[15px] leading-relaxed text-ink-2">
+
+            <h1 className="cond mx-auto mt-5 text-[clamp(34px,5.2vw,62px)] font-semibold leading-[0.98] tracking-[-0.02em] text-ink">
+              <span className="block overflow-hidden pb-[0.06em]"><motion.span variants={line} className="block">Every stop, <span className="glass-ink">exactly</span></motion.span></span>
+              <span className="block overflow-hidden pb-[0.06em]"><motion.span variants={line} className="block">where the bus stops.</motion.span></span>
+            </h1>
+
+            <motion.p variants={item} className="mx-auto mt-4 max-w-[500px] text-[14.5px] leading-relaxed text-ink-2">
               Find misplaced stops and out-of-order sequences across a district, proof each fix on the map,
               and keep a ledger of every route you have set straight.
             </motion.p>
 
-            <motion.div variants={item} className="mt-9 grid max-w-[700px] gap-3 sm:grid-cols-2">
+            <motion.div variants={item} className="mt-7 grid gap-3 text-left sm:grid-cols-2">
               <Choice
-                ref={first}
-                n="01"
+                n="1"
                 icon={<ScanLine className="size-5" />}
                 title="Recalibrate routes"
                 text="Load a district, let the scan flag misplaced stops, and check stop order against GPS trips."
@@ -122,24 +170,23 @@ export function Landing() {
                 testId="landing-correct"
               />
               <Choice
-                n="02"
+                n="2"
                 icon={<Library className="size-5" />}
                 title="Correction ledger"
-                text="Browse routes already corrected by district, and plot any of them before and after."
+                text="Browse corrected routes, upload corrections, and plot any route before and after."
                 cta="Open the ledger"
                 onClick={() => setLeaving('ledger')}
                 testId="landing-ledger"
               />
             </motion.div>
-          </div>
+          </motion.section>
         </div>
 
-        {/* Survey readout */}
-        <motion.footer variants={item} className="flex items-center gap-4 px-6 pb-5 font-mono text-[11px] text-ink-3 sm:px-10 sm:pb-6" aria-hidden>
-          <span className="inline-block size-1.5 rounded-full bg-mark blink" />
-          <span className="tabular">{center ? `${center.lat.toFixed(4)}°N  ${center.lon.toFixed(4)}°E` : '—'}</span>
-          <span className="hidden tabular sm:inline">Z {center ? center.z.toFixed(2) : '—'}</span>
-          <span className="ml-auto hidden sm:inline">KOLLAM · KERALA</span>
+        {/* Readout */}
+        <motion.footer variants={item} className="grid grid-cols-2 items-center gap-4 px-6 pb-5 font-mono text-[11px] text-ink-3 sm:grid-cols-3 sm:px-10 sm:pb-6">
+          <span className="tabular" aria-hidden>{center ? `${fmt(center.lat, 'N', 'S')}  ${fmt(center.lon, 'E', 'W')}` : '—'}</span>
+          <span className="hidden items-center justify-center gap-1.5 sm:flex">Press <Kbd>1</Kbd> or <Kbd>2</Kbd></span>
+          <span className="flex items-center justify-end gap-2" aria-hidden><span className="inline-block size-1.5 rounded-full bg-mark" />KOLLAM · KERALA</span>
         </motion.footer>
       </motion.div>
     </motion.div>
@@ -148,25 +195,49 @@ export function Landing() {
 
 type ChoiceProps = { n: string; icon: ReactNode; title: string; text: string; cta: string; onClick: () => void; testId: string }
 
-const Choice = ({ ref, n, icon, title, text, cta, onClick, testId }: ChoiceProps & { ref?: React.Ref<HTMLButtonElement> }) => (
-  <motion.button
-    ref={ref}
-    onClick={onClick}
-    data-testid={testId}
-    whileHover={{ y: -3 }}
-    whileTap={{ y: 0, scale: 0.99 }}
-    transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-    className="frost frost-hover group flex flex-col rounded-[4px] p-5 text-left"
-  >
-    <span className="flex items-center justify-between">
-      <span className="flex size-10 items-center justify-center rounded-[3px] border border-rule-strong text-mark">{icon}</span>
-      <span className="font-mono text-[11px] text-ink-3">{n}</span>
-    </span>
-    <span className="cond mt-5 text-[22px] font-semibold leading-tight text-ink">{title}</span>
-    <span className="mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{text}</span>
-    <span className="mt-5 flex items-center gap-2 border-t border-rule pt-3 cond text-[13px] font-semibold uppercase tracking-[0.06em] text-ink">
-      {cta}
-      <ArrowRight className="size-4 text-mark transition-transform duration-300 group-hover:translate-x-1.5" aria-hidden />
-    </span>
-  </motion.button>
-)
+/** Glass tile with a light that follows the pointer and a slight 3D tilt toward it. */
+const Choice = ({ ref, n, icon, title, text, cta, onClick, testId }: ChoiceProps & { ref?: React.Ref<HTMLButtonElement> }) => {
+  const px = useMotionValue(0.5)
+  const py = useMotionValue(0.5)
+  const spring = { stiffness: 260, damping: 26, mass: 0.6 }
+  const rotateX = useSpring(useTransform(py, [0, 1], [3.5, -3.5]), spring)
+  const rotateY = useSpring(useTransform(px, [0, 1], [-4.5, 4.5]), spring)
+  const still = prefersReducedMotion()
+
+  const onMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    const x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height
+    e.currentTarget.style.setProperty('--mx', `${x * 100}%`)
+    e.currentTarget.style.setProperty('--my', `${y * 100}%`)
+    if (!still) { px.set(x); py.set(y) }
+  }
+  const onLeave = () => { px.set(0.5); py.set(0.5) }
+
+  return (
+    <div style={{ perspective: 900 }}>
+      <motion.button
+        ref={ref}
+        onClick={onClick}
+        onPointerMove={onMove}
+        onPointerLeave={onLeave}
+        data-testid={testId}
+        style={{ rotateX, rotateY, transformStyle: 'preserve-3d' }}
+        whileTap={{ scale: 0.985 }}
+        className="glass-tile group relative flex h-full w-full flex-col overflow-hidden rounded-[10px] p-4 text-left sm:p-5"
+        aria-keyshortcuts={n}
+      >
+        <span className="glass-spot" aria-hidden />
+        <span className="relative flex items-center justify-between">
+          <span className="flex size-10 items-center justify-center rounded-full border border-rule-strong text-mark transition-colors duration-300 group-hover:border-mark group-hover:bg-mark group-hover:text-paper">{icon}</span>
+          <Kbd>{n}</Kbd>
+        </span>
+        <span className="relative cond mt-4 text-[21px] font-semibold leading-tight text-ink">{title}</span>
+        <span className="relative mb-4 mt-1.5 text-[13.5px] leading-relaxed text-ink-2">{text}</span>
+        <span className="relative mt-auto flex items-center gap-2 border-t border-rule pt-3 cond text-[13px] font-semibold uppercase tracking-[0.06em] text-ink">
+          {cta}
+          <ArrowRight className="size-4 text-mark transition-transform duration-300 group-hover:translate-x-1.5" aria-hidden />
+        </span>
+      </motion.button>
+    </div>
+  )
+}

@@ -95,9 +95,9 @@ const notFoundAsUnavailable = (e: unknown): never => {
   throw e
 }
 
-export async function fetchCorrectionSummary(signal?: AbortSignal): Promise<CorrectedRouteSummary[]> {
+export async function fetchCorrectionSummary(signal?: AbortSignal, districtId?: number): Promise<CorrectedRouteSummary[]> {
   try {
-    const res = await db().get<CorrectedRouteSummary[]>('/corrected-routes/summary', { signal })
+    const res = await db().get<CorrectedRouteSummary[]>('/corrected-routes/summary', { signal, params: districtId ? { district_id: districtId } : undefined })
     if (!Array.isArray(res.data)) throw new Error('Unexpected response from /corrected-routes/summary.')
     return res.data
   } catch (e) {

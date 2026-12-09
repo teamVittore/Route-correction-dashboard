@@ -10,6 +10,8 @@ const CSV = [
 ].join('\r\n')
 
 test('ledger: filter, preview a district and a route, upload corrections', async ({ page }) => {
+  // One long flow (two previews with camera moves, then an upload); slow under software WebGL.
+  test.setTimeout(120_000)
   await openApp(page)
   await page.goto('/', { waitUntil: 'domcontentloaded' })
   await page.getByTestId('landing-ledger').click()
@@ -17,9 +19,15 @@ test('ledger: filter, preview a district and a route, upload corrections', async
 
   // Nothing chosen: no preview.
   await expect(page.getByTestId('ledger-preview')).toBeDisabled()
-  await page.getByTestId('ledger-district').selectOption({ index: 1 })
+  await page.getByTestId('ledger-district').click()
+  await page.getByRole('option', { name: /\(999\)/ }).click()
   await expect(page.getByTestId('ledger-preview')).toBeEnabled()
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/1-list.png` })
+  if (SHOTS) {
+    await page.getByTestId('ledger-route').click()
+    await page.screenshot({ path: `${SHOTS}/1-list.png` })
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('ledger-window')).toBeVisible()
+  }
 
   // District only: every route of the district is plotted.
   await page.getByTestId('ledger-preview').click()
@@ -29,10 +37,26 @@ test('ledger: filter, preview a district and a route, upload corrections', async
 
   // District + route: just that route.
   await page.getByTestId('ledger-back').click()
-  await page.getByTestId('ledger-route').selectOption({ index: 1 })
+  await page.getByTestId('ledger-route').click()
+  await page.getByRole('option').nth(1).click()
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/1b-route-picked.png` })
   await page.getByTestId('ledger-preview').click()
   await expect(win.getByText('Moved stops · largest shift first')).toBeVisible()
   await expect(win.getByText('Routes in this plot')).toHaveCount(0)
+
+  // Before / after toggle: the legend follows what the map shows.
+  const legend = page.getByTestId('ledger-legend')
+  if (SHOTS) { await page.waitForTimeout(2500); await page.screenshot({ path: `${SHOTS}/4-compare.png` }) }
+  await win.getByRole('radio', { name: 'Before' }).click()
+  await expect(win.getByRole('radio', { name: 'Before' })).toHaveAttribute('aria-checked', 'true')
+  await expect(legend.getByText('New stop')).toHaveCount(0)
+  await expect(legend.getByText('Old stop')).toBeVisible()
+  if (SHOTS) { await page.waitForTimeout(600); await page.screenshot({ path: `${SHOTS}/5-before.png` }) }
+  await page.keyboard.press('b')
+  await expect(win.getByRole('radio', { name: 'After' })).toHaveAttribute('aria-checked', 'true')
+  await expect(legend.getByText('Old stop')).toHaveCount(0)
+  await expect(legend.getByText('New stop')).toBeVisible()
+  if (SHOTS) { await page.waitForTimeout(600); await page.screenshot({ path: `${SHOTS}/6-after.png` }) }
   await page.getByTestId('ledger-back').click()
 
   // Upload: the server's preview is shown, then saved.
