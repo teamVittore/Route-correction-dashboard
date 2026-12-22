@@ -4,11 +4,11 @@ import { useSession } from '../store/session'
 /** Ink colours per theme; match the CSS variables in index.css. */
 export function inks(theme: 'light' | 'dark') {
   return theme === 'dark'
-    ? { ink: '#efe6ee', paper: '#1b1720', mark: '#b893ff', ok: '#6cc391', bad: '#ee7d66', warn: '#e0a84a', faint: '#8a8094', grid: 'rgba(239,230,238,0.10)' }
-    : { ink: '#221a2e', paper: '#f8f1f3', mark: '#5524b3', ok: '#2c7349', bad: '#ad3b25', warn: '#a86a12', faint: '#8d8398', grid: 'rgba(34,26,46,0.10)' }
+    ? { ink: '#efe6ee', paper: '#1b1720', mark: '#b893ff', ok: '#6cc391', bad: '#ee7d66', warn: '#e0a84a', fire: '#ff9100', faint: '#8a8094', grid: 'rgba(239,230,238,0.10)' }
+    : { ink: '#221a2e', paper: '#f8f1f3', mark: '#5524b3', ok: '#2c7349', bad: '#ad3b25', warn: '#a86a12', fire: '#f57c00', faint: '#8d8398', grid: 'rgba(34,26,46,0.10)' }
 }
 
-export const SOURCES = ['graticule', 'routes-before', 'routes', 'stops', 'corr-links', 'corr-from', 'corr-to', 'order-official', 'order-suggested', 'ledger-before', 'ledger-after', 'ledger-moves', 'ledger-stops'] as const
+export const SOURCES = ['graticule', 'routes-before', 'routes', 'stops', 'corr-links', 'corr-from', 'corr-to', 'order-official', 'order-suggested', 'ledger-before', 'ledger-after', 'ledger-moves', 'ledger-stops', 'ns-route', 'ns-trails', 'ns-pings'] as const
 export type SourceId = (typeof SOURCES)[number]
 
 const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] }
@@ -68,9 +68,9 @@ export function installOverlay(map: MLMap) {
     id: 'routes-line', type: 'line', source: 'routes',
     layout: { 'line-join': 'round', 'line-cap': 'round' },
     paint: {
-      'line-color': state({ active: k.mark, selected: k.mark, changed: k.mark }, k.ink),
-      'line-width': state({ active: 3, selected: 3.2, changed: 2.6, done: 1.8 }, 1.5),
-      'line-opacity': state({ active: 1, selected: 1, changed: 1, done: 0.85, pending: 0.22, dim: 0.16 }, 0.6),
+      'line-color': state({ active: k.mark, selected: k.mark, changed: k.mark, scan: k.warn }, k.ink),
+      'line-width': state({ active: 3, selected: 3.2, scan: 3.4, changed: 2.6, done: 1.8 }, 1.5),
+      'line-opacity': state({ active: 1, selected: 1, scan: 1, changed: 1, done: 0.85, pending: 0.22, dim: 0.16 }, 0.6),
     },
   })
   map.addLayer({
@@ -90,6 +90,45 @@ export function installOverlay(map: MLMap) {
       'circle-stroke-width': 1.2,
       'circle-opacity': state({ dim: 0.3 }, 1),
       'circle-stroke-opacity': state({ dim: 0.3 }, 1),
+    },
+  })
+
+  // New stops: the route's plotted line (amber), Firebase GPS trails (orange, one shade per day) and,
+  // for a highlighted trail, its individual pings. Drawn under the stop markers (DOM markers).
+  map.addLayer({
+    id: 'ns-route-casing', type: 'line', source: 'ns-route',
+    layout: { 'line-join': 'round', 'line-cap': 'round' },
+    paint: { 'line-color': k.paper, 'line-width': 7, 'line-opacity': 0.85 },
+  })
+  map.addLayer({
+    id: 'ns-route', type: 'line', source: 'ns-route',
+    filter: ['!', ['get', 'straight']],
+    layout: { 'line-join': 'round', 'line-cap': 'round' },
+    paint: { 'line-color': k.warn, 'line-width': 3.4, 'line-opacity': ['case', ['get', 'muted'], 0.45, 1] },
+  })
+  // No plotted polyline: straight lines between stops, dashed so they do not pass for the road.
+  map.addLayer({
+    id: 'ns-route-straight', type: 'line', source: 'ns-route',
+    filter: ['get', 'straight'],
+    layout: { 'line-join': 'round', 'line-cap': 'butt' },
+    paint: { 'line-color': k.warn, 'line-width': 2.4, 'line-opacity': ['case', ['get', 'muted'], 0.45, 0.9], 'line-dasharray': [2, 1.5] },
+  })
+  map.addLayer({
+    id: 'ns-trails', type: 'line', source: 'ns-trails',
+    layout: { 'line-join': 'round', 'line-cap': 'round' },
+    paint: {
+      'line-color': ['get', 'color'],
+      'line-width': ['case', ['get', 'focus'], 4, 2.4],
+      'line-opacity': ['case', ['get', 'dim'], 0.18, ['get', 'focus'], 1, 0.82],
+    },
+  })
+  map.addLayer({
+    id: 'ns-pings', type: 'circle', source: 'ns-pings',
+    paint: {
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 11, 1.6, 15, 3.2, 18, 4.5],
+      'circle-color': k.paper,
+      'circle-stroke-color': ['get', 'color'],
+      'circle-stroke-width': 1.4,
     },
   })
 

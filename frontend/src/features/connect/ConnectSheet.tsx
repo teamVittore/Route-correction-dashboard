@@ -9,7 +9,7 @@ const SCENARIOS: { value: MockScenario; label: string; hint: string }[] = [
   { value: 'normal', label: 'Normal', hint: 'Everything works.' },
   { value: 'expired-token', label: 'Expired token', hint: 'Every call returns 401.' },
   { value: 'gemini-rejected', label: 'Gemini rejects key', hint: 'Processing calls return 502.' },
-  { value: 'no-trips', label: 'No trip data', hint: 'Stop order checks return 404.' },
+  { value: 'no-trips', label: 'No trip data', hint: 'Stop order checks and new-stop scans return 404.' },
   { value: 'rate-limited', label: 'Gemini rate limit', hint: 'Every other Fix Stops call makes no progress and reports a 429 quota error, like the free tier.' },
   { value: 'gateway-timeout', label: 'Gateway timeouts', hint: 'Every other Fix Stops call returns 504, like a proxy giving up after a minute.' },
 ]
@@ -73,7 +73,7 @@ export function ConnectSheet() {
               placeholder="https://your-server"
               value={s.baseUrl}
               onChange={(e) => s.set({ baseUrl: e.target.value.trim() })}
-              hint="Leave empty to go through the dev server (VITE_API_BASE_URL for scans, the local server for route data)."
+              hint="Leave empty to go through the dev server (VITE_API_BASE_URL for scans, VITE_DB_TARGET for route data)."
               inputMode="url"
               autoComplete="off"
             />

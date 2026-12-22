@@ -4,6 +4,7 @@ import { setSource } from './layers'
 import { isMobile, prefersReducedMotion } from './camera'
 import { boundsOf } from '../lib/geo'
 import { useLedger } from '../store/ledger'
+import { useBeforeAfter } from '../store/beforeAfter'
 import { stopKey, type LedgerRoute } from '../lib/api/corrections'
 import { useUi } from '../store/ui'
 
@@ -18,14 +19,27 @@ export function ledgerPadding() {
   return { top: 70, bottom: 70, left: 80, right: LEDGER_DOCK + 24 + 60 }
 }
 
-/** Draws the plotted ledger routes (one route or a whole district) and frames them beside the docked window. */
+/** Screens that plot routes before and after with these layers. */
+const PLOT_SCREENS = new Set(['ledger', 'beforeAfter'])
+
+/**
+ * Draws the plotted routes before and after (one route or several) and frames them beside the
+ * docked window: the ledger's, or a corrected file's on the Before and after screen.
+ */
 export function LedgerScene() {
   const { map, styleVersion } = useMap()
   const screen = useUi((s) => s.screen)
-  const plotted = useLedger((s) => s.plotted)
-  const focusStop = useLedger((s) => s.focusStop)
-  const compare = useLedger((s) => s.compare)
-  const shown: LedgerRoute[] | null = screen === 'ledger' && plotted?.status === 'ready' && plotted.routes.length ? plotted.routes : null
+  const file = screen === 'beforeAfter'
+  const ledgerPlot = useLedger((s) => s.plotted)
+  const ledgerFocus = useLedger((s) => s.focusStop)
+  const ledgerCompare = useLedger((s) => s.compare)
+  const filePlot = useBeforeAfter((s) => s.plotted)
+  const fileFocus = useBeforeAfter((s) => s.focusStop)
+  const fileCompare = useBeforeAfter((s) => s.compare)
+  const plotted = file ? filePlot : ledgerPlot
+  const focusStop = file ? fileFocus : ledgerFocus
+  const compare = file ? fileCompare : ledgerCompare
+  const shown: LedgerRoute[] | null = PLOT_SCREENS.has(screen) && plotted?.status === 'ready' && plotted.routes.length ? plotted.routes : null
 
   const data = useMemo(() => {
     if (!shown) return { before: fc([]), after: fc([]), moves: fc([]), stops: fc([]) }
@@ -80,7 +94,7 @@ export function LedgerScene() {
   const warmed = useRef(-1)
   const [retry, setRetry] = useState(0)
   useEffect(() => {
-    if (!map || screen !== 'ledger' || shown || warmed.current === styleVersion || !map.getSource('ledger-before')) return
+    if (!map || !PLOT_SCREENS.has(screen) || shown || warmed.current === styleVersion || !map.getSource('ledger-before')) return
     // Wait for the fly-in from the globe to land: the sample must be drawn at a working zoom.
     if (map.isMoving() || map.getZoom() < 8) {
       const retry = () => setRetry((n) => n + 1)
@@ -132,25 +146,38 @@ export function LedgerScene() {
     if (shown) { wasShown.current = true; return }
     if (!wasShown.current) return
     wasShown.current = false
-    if (useUi.getState().screen !== 'ledger') return
+    if (!PLOT_SCREENS.has(useUi.getState().screen)) return
     map.easeTo({ zoom: Math.max(10.6, map.getZoom() - 1.6), bearing: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: prefersReducedMotion() ? 0 : 1600, essential: true })
   }, [map, shown])
 
-  // Frame the whole route when it is plotted, or a single correction when a stop is focused.
+  // Frame the whole route when it is plotted, or a single correction when a stop is focused: the
+  // original position in Before, the corrected one in After, both in Compare.
+  const framed = useRef<{ routes: LedgerRoute[] | null; key: string }>({ routes: null, key: '' })
   useEffect(() => {
-    if (!map || !shown) return
-    const stop = shown.flatMap((r) => r.moved).find((s) => stopKey(s) === focusStop)
-    const pts = stop ? [stop.from, stop.to!] : shown.flatMap((r) => r.stops).flatMap((s) => (s.to ? [s.from, s.to] : [s.from]))
+    if (!map || !shown) { framed.current = { routes: null, key: '' }; return }
+    const stop = focusStop ? shown.flatMap((r) => r.moved).find((s) => stopKey(s) === focusStop) : undefined
+    // Switching Before / After only moves the camera while a stop is focused.
+    const key = stop ? `${focusStop}|${compare}` : 'route'
+    const freshPlot = framed.current.routes !== shown
+    if (!freshPlot && framed.current.key === key) return
+    framed.current = { routes: shown, key }
+
+    const pts = stop
+      ? compare === 'before' ? [stop.from] : compare === 'after' ? [stop.to!] : [stop.from, stop.to!]
+      : shown.flatMap((r) => r.stops).flatMap((s) => (s.to ? [s.from, s.to] : [s.from]))
     const b = boundsOf(pts)
     if (!b) return
     map.fitBounds(b, {
       padding: ledgerPadding(),
       maxZoom: stop ? 15.5 : 14,
       bearing: 0,
-      duration: prefersReducedMotion() ? 0 : stop ? 1100 : 1800,
+      // A new plot flies in on an arc. Moving to or from a stop glides straight there: the default
+      // arc zooms out and back in, which looked like a loop and loaded tiles at every zoom on the way.
+      linear: !freshPlot,
+      duration: prefersReducedMotion() ? 0 : freshPlot ? 1800 : 900,
       essential: true,
     })
-  }, [map, shown, focusStop])
+  }, [map, shown, focusStop, compare])
 
   return null
 }

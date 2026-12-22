@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { create } from 'zustand'
 import { CsvValidationError, parseRoutesCsv, type Dataset } from '../lib/csv'
 
@@ -41,4 +42,15 @@ export const useData = create<DataState>()((set) => ({
 export function currentDataset() {
   const s = useData.getState()
   return s.corrected ?? s.original
+}
+
+/**
+ * The loaded routes, or the last ones loaded once they are cleared. Panels that assume data
+ * use this, so "Choose other routes" does not crash them while they animate out.
+ */
+export function useLoadedOriginal(): Dataset {
+  const ds = useData((s) => s.original)
+  const last = useRef(ds)
+  if (ds) last.current = ds
+  return last.current!
 }

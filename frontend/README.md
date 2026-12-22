@@ -39,11 +39,16 @@ browser instead, run `npx playwright install chromium` and remove that line from
 - **Stop order** — pick a route (or check the whole network). The verdict, Gemini's reasons and a
   side-by-side official vs suggested sequence are shown; the map draws both paths with numbered stops.
   Copy or export the suggestion as JSON. Nothing is changed.
+- **New stops** (`/new-stops`) — the landing page's third option (or the top-bar tab). Pick a route (or scan the whole
+  network); `GET /potential-stops` clusters recent trips' GPS to find places buses stop that are not
+  official stops. They are listed along the route with the nearest official stop and a Google Places name,
+  marked N1, N2… on the map, and exportable as CSV. Scan settings (trips, distances, names) sit behind the
+  sliders button. Needs only the JWT, no Gemini key. Nothing is changed.
 - **Jobs** — every server output file with a 24-hour expiry countdown and download.
 - **Command palette** (`Ctrl K`), keyboard review (`J`/`K`, `A`, `R`, `Z`, `?`), light/dark themes,
   reduced-motion support, mobile bottom-sheet layout.
 - Mock **scenarios** (Connection sheet) to preview error states: expired token (401), Gemini rejects key (502),
-  no trip data (404).
+  no trip data (404, also for new-stop scans).
 
 ## Structure
 
@@ -52,9 +57,9 @@ src/
   lib/api/        axios client (token header, mock adapter switch), endpoints, error → friendly message
   lib/mock/       sample CSV, heuristic engine, in-browser mock server (axios adapter)
   lib/csv.ts      parse/validate routes CSV, diff original vs corrected, build export CSV
-  store/          zustand stores: session (keys in memory), data, fix run loop, order, jobs, ui
+  store/          zustand stores: session (keys in memory), data, fix run loop, order, potential, jobs, ui
   map/            MapLibre provider, GeoJSON overlay layers, camera, React-in-marker helper
-  features/       shell (top bar, map chrome, palette), fix, order, jobs, connect
+  features/       shell (top bar, map chrome, palette), fix, order, stops, jobs, connect
   components/     glass UI kit, Lenis smooth-scroll regions, modal
 e2e/              Playwright specs
 ```
@@ -68,13 +73,15 @@ bridges every API call, so no secrets reach the browser:
 
 | Path under `/api/route-correction` | Goes to | Notes |
 |---|---|---|
-| `districts`, `routes`, `route-stops` | `VITE_DB_TARGET` (default `http://127.0.0.1:8000`) | read-only DB export |
-| `fix-stops`, `route-order`, `download/*` | `VITE_API_BASE_URL` | the documented Route Correction API |
+| `districts`, `routes`, `route-stops`, `corrected-routes` | `VITE_DB_TARGET` (default `https://prod-internal.goxploronline.net`) | read-only DB export |
+| `fix-stops`, `route-order`, `download/*`, `potential-stops` | `VITE_API_BASE_URL` (default `https://prod-internal.goxploronline.net`) | the documented Route Correction API |
+| anything listed in `NEW_PATHS` in `vite.config.ts` (currently nothing) | `VITE_NEW_API_TARGET` (default `http://127.0.0.1:8000`) | endpoints not deployed yet, sent to a local internal server |
 
 `frontend/.env`:
 
 ```
-VITE_API_BASE_URL = https://internal.goxploronline.net/
+VITE_API_BASE_URL = https://prod-internal.goxploronline.net/
+VITE_DB_TARGET = https://prod-internal.goxploronline.net/
 JWT_TOKEN = ...        # added as the `token` header by the dev server
 GEMINI_API_KEY = ...   # swapped into fix-stops / route-order bodies by the dev server
 ```

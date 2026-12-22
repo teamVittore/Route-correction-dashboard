@@ -57,13 +57,15 @@ export function MapScene() {
   const view = useOrder((s) => s.view)
   const corrections = useLiveCorrections()
 
+  // Stop order uses the recalibrated copy when there is one.
   const orderDs: Dataset | null = corrected ?? original
   const selectedRoute = useMemo(() => orderDs?.routes.find((r) => r.id === selectedRouteId) ?? null, [orderDs, selectedRouteId])
 
   // ---- GeoJSON for every overlay source ----
   const data = useMemo(() => {
     const empty = fc([])
-    if (!original || !inWorkspace) return { routes: empty, before: empty, stops: empty, links: empty, from: empty, to: empty, official: empty, suggested: empty }
+    // New stops draws its own layers (StopsScene), not the loaded network.
+    if (!original || !inWorkspace || mode === 'stops') return { routes: empty, before: empty, stops: empty, links: empty, from: empty, to: empty, official: empty, suggested: empty }
 
     const corrById = new Map(corrections.map((c) => [c.locationId, c]))
     const fixMode = mode === 'fix'
@@ -169,7 +171,8 @@ export function MapScene() {
   const lastFitKey = useRef('')
 
   useEffect(() => {
-    if (!map || !inWorkspace) return
+    // New stops frames its own route (StopsScene).
+    if (!map || !inWorkspace || mode === 'stops') return
     let key = ''
     let points: LatLon[] = []
     let maxZoom = 14.5
@@ -215,7 +218,8 @@ export function MapScene() {
       const f = map.queryRenderedFeatures(e.point, { layers: present })[0]
       if (!f) { map.getCanvas().style.cursor = ''; popup.remove(); return }
       const p = f.properties as Record<string, string>
-      const clickable = f.layer.id.startsWith('corr') || (f.layer.id === 'routes-line' && useUi.getState().mode === 'order')
+      const routeMode = useUi.getState().mode === 'order' || useUi.getState().mode === 'stops'
+      const clickable = f.layer.id.startsWith('corr') || (f.layer.id === 'routes-line' && routeMode)
       map.getCanvas().style.cursor = clickable ? 'pointer' : ''
       const label =
         f.layer.id === 'routes-line' ? `Route ${p.routeId}` :
@@ -234,7 +238,7 @@ export function MapScene() {
       if (!f) return
       const p = f.properties as Record<string, string>
       if (f.layer.id.startsWith('corr') && useFix.getState().phase === 'review') useFix.getState().select(p.id)
-      else if (f.layer.id === 'routes-line' && useUi.getState().mode === 'order') useData.getState().selectRoute(p.routeId)
+      else if (f.layer.id === 'routes-line' && (useUi.getState().mode === 'order' || useUi.getState().mode === 'stops')) useData.getState().selectRoute(p.routeId)
     }
     map.on('mousemove', onMove)
     map.on('mouseout', onLeave)

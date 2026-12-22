@@ -1,6 +1,6 @@
 import { useUi } from '../store/ui'
 import { useLedger, type PlotSource } from '../store/ledger'
-import { formatLocation, PAGE_TITLE, parseLocation, type Location } from './route'
+import { formatLocation, pageTitle, parseLocation, type Location } from './route'
 
 /**
  * Keeps the address bar and the app in step. The stores stay the source of truth:
@@ -31,7 +31,7 @@ function here() {
 function write(force: 'push' | 'replace' | null = null) {
   if (applying) return
   const next = current()
-  document.title = PAGE_TITLE[next.screen]
+  document.title = pageTitle(next)
   const url = formatLocation(next)
   if (url === window.location.pathname + window.location.search) return
   const prev = here()

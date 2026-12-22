@@ -7,6 +7,7 @@ import { useGlobeSpin, useMapDrift } from './map/drift'
 import { isSoftwareGl, mapPadding, prefersReducedMotion, worldView } from './map/camera'
 import { Landing } from './features/landing/Landing'
 import { Ledger } from './features/ledger/Ledger'
+import { BeforeAfter } from './features/beforeAfter/BeforeAfter'
 import { TopBar } from './features/shell/TopBar'
 import { CompareSwitch, MapControls, MapFrame, SheetFooter, Toaster } from './features/shell/MapChrome'
 import { CommandPalette, ShortcutsDialog } from './features/shell/CommandPalette'
@@ -16,12 +17,16 @@ import { FixPanel } from './features/fix/FixPanel'
 import { CorrectionCallout } from './features/fix/CorrectionCallout'
 import { OrderPanel } from './features/order/OrderPanel'
 import { OrderMarkers } from './features/order/OrderMarkers'
+import { StopsPanel } from './features/stops/StopsPanel'
+import { StopsMarkers } from './features/stops/StopsMarkers'
+import { StopsScene } from './features/stops/StopsScene'
 import { JobsPanel } from './features/jobs/JobsPanel'
 import { useSession } from './store/session'
 import { useData } from './store/data'
 import { useUi } from './store/ui'
 import { useFix } from './store/fix'
 import { useLedger } from './store/ledger'
+import { useBeforeAfter } from './store/beforeAfter'
 
 export default function App() {
   const theme = useSession((s) => s.theme)
@@ -43,12 +48,14 @@ export default function App() {
     return () => window.removeEventListener('beforeunload', h)
   }, [running])
 
-  const showWelcome = !hasData && mode !== 'jobs'
+  // New stops has its own route list, so it does not need routes loaded through Recalibrate.
+  const showWelcome = !hasData && mode !== 'jobs' && mode !== 'stops'
 
   return (
     <MotionConfig reducedMotion="user">
       <MapProvider>
         <MapScene />
+        <StopsScene />
         <LedgerScene />
         <CameraDirector />
         <MapFrame ticks={screen === 'workspace'} />
@@ -57,6 +64,7 @@ export default function App() {
           <>
             <CorrectionCallout />
             <OrderMarkers />
+            <StopsMarkers />
           </>
         )}
 
@@ -73,6 +81,8 @@ export default function App() {
               <FixPanel key="fix" />
             ) : mode === 'order' ? (
               <OrderPanel key="order" />
+            ) : mode === 'stops' ? (
+              <StopsPanel key="stops" />
             ) : (
               <JobsPanel key="jobs" />
             )}
@@ -80,6 +90,7 @@ export default function App() {
           <AnimatePresence>
             {screen === 'landing' && <Landing key="landing" />}
             {screen === 'ledger' && <Ledger key="ledger" />}
+            {screen === 'beforeAfter' && <BeforeAfter key="before-after" />}
           </AnimatePresence>
         </main>
         {screen === 'workspace' && <MapControls />}
@@ -102,8 +113,9 @@ function CameraDirector() {
   const { map } = useMap()
   const screen = useUi((s) => s.screen)
   const plotted = useLedger((s) => !!s.plotted)
+  const filePlotted = useBeforeAfter((s) => !!s.plotted)
   useGlobeSpin(screen === 'landing')
-  useMapDrift(screen === 'ledger' && !plotted)
+  useMapDrift((screen === 'ledger' && !plotted) || (screen === 'beforeAfter' && !filePlotted))
 
   // Globe on for the landing; off once a working view has landed (zoom 6+ is flat anyway).
   const { styleVersion } = useMap()
@@ -133,7 +145,7 @@ function CameraDirector() {
       return
     }
     const fromGlobe = map.getZoom() < 6
-    if (screen === 'ledger') {
+    if (screen === 'ledger' || screen === 'beforeAfter') {
       if (fromGlobe) map.flyTo({ center: KOLLAM, zoom: 10.8, bearing: 0, padding: { top: 0, bottom: 0, left: 0, right: 0 }, duration: reduce ? 0 : 2800, curve: 1.6, essential: true })
       return
     }
@@ -154,6 +166,8 @@ function CameraDirector() {
 
   useEffect(() => {
     if (screen !== 'ledger') useLedger.getState().plot(null)
+    // The opened file stays in memory while you look elsewhere; only its plot is closed.
+    if (screen !== 'beforeAfter') useBeforeAfter.getState().plot(null)
   }, [screen])
   return null
 }

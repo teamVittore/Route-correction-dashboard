@@ -1,8 +1,11 @@
 import { create } from 'zustand'
 
-export type Mode = 'fix' | 'order' | 'jobs'
-/** landing = start screen over the drifting map; workspace = the tools; ledger = corrected routes. */
-export type Screen = 'landing' | 'workspace' | 'ledger'
+export type Mode = 'fix' | 'order' | 'stops' | 'jobs'
+/**
+ * landing = start screen over the drifting map; workspace = the tools; ledger = corrected routes;
+ * beforeAfter = a corrected file from the route correction tool, plotted before and after (not saved).
+ */
+export type Screen = 'landing' | 'workspace' | 'ledger' | 'beforeAfter'
 export type Toast = { id: number; tone: 'info' | 'success' | 'warning' | 'error'; title: string; message?: string }
 
 type UiState = {

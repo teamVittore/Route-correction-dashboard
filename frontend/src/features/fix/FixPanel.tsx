@@ -4,7 +4,7 @@ import clsx from 'clsx'
 import {
   AlertCircle, AlertTriangle, Check, Database, Play, RotateCcw, ScanSearch, Square, WandSparkles, X,
 } from 'lucide-react'
-import { useData } from '../../store/data'
+import { useData, useLoadedOriginal } from '../../store/data'
 import { useFix } from '../../store/fix'
 import { isConnected, useSession } from '../../store/session'
 import { SidePanel, StepRuler } from '../../components/SidePanel'
@@ -23,7 +23,7 @@ export function FixPanel() {
 }
 
 function FileCard() {
-  const ds = useData((s) => s.original)!
+  const ds = useLoadedOriginal()
   const clear = useData((s) => s.clear)
   const reset = useFix((s) => s.reset)
   return (
@@ -56,7 +56,7 @@ function FileCard() {
 }
 
 function SetupPanel() {
-  const ds = useData((s) => s.original)!
+  const ds = useLoadedOriginal()
   const startCount = useFix((s) => s.startCount)
   const setStartCount = useFix((s) => s.setStartCount)
   const autoContinue = useFix((s) => s.autoContinue)
@@ -166,7 +166,7 @@ function SetupPanel() {
 }
 
 function RunningPanel() {
-  const ds = useData((s) => s.original)!
+  const ds = useLoadedOriginal()
   const { cursor, routesDone, startedAt, logs, cancel, startCount } = useFix()
   const now = useNow(1000)
   const live = useLiveCorrections()
@@ -259,7 +259,7 @@ function RunLogList() {
 }
 
 function PausedPanel() {
-  const ds = useData((s) => s.original)!
+  const ds = useLoadedOriginal()
   const { phase, error, pauseReason, routesDone, cursor, resume, reviewNow, reset, logs } = useFix()
   const session = useSession()
   const live = useLiveCorrections()

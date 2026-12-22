@@ -105,27 +105,40 @@ export function MapProvider({ children }: { children: ReactNode }) {
   const [map, setMap] = useState<MLMap | null>(null)
   const [styleVersion, setStyleVersion] = useState(0)
   const [offline, setOffline] = useState(false)
+  /** Why the map cannot draw (no WebGL2, or the browser dropped the graphics context), or null. */
+  const [glProblem, setGlProblem] = useState<'unavailable' | 'lost' | null>(null)
   const theme = useSession((s) => s.theme)
 
   useEffect(() => {
     if (!container.current) return
-    const m = new MLMap({
-      container: container.current,
-      style: { version: 8, sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': TINT[useSession.getState().theme].background } }] },
-      // On the landing screen the globe starts a little further out and settles in; opened
-      // straight on a working page (refresh, a link), start over Kollam instead of flying down.
-      ...(useUi.getState().screen === 'landing'
-        ? { center: worldView().center, zoom: worldView().zoom - 0.6 }
-        : { center: KOLLAM, zoom: useUi.getState().screen === 'ledger' ? 10.8 : 11.2 }),
-      pitch: 0,
-      bearing: 0,
-      attributionControl: false,
-      // A survey sheet is flat and north-up.
-      maxPitch: 0,
-      dragRotate: false,
-      pitchWithRotate: false,
-      touchPitch: false,
-    })
+    let m: MLMap
+    try {
+      m = new MLMap({
+        container: container.current,
+        style: { version: 8, sources: {}, layers: [{ id: 'background', type: 'background', paint: { 'background-color': TINT[useSession.getState().theme].background } }] },
+        // On the landing screen the globe starts a little further out and settles in; opened
+        // straight on a working page (refresh, a link), start over Kollam instead of flying down.
+        ...(useUi.getState().screen === 'landing'
+          ? { center: worldView().center, zoom: worldView().zoom - 0.6 }
+          : { center: KOLLAM, zoom: useUi.getState().screen === 'workspace' ? 11.2 : 10.8 }),
+        pitch: 0,
+        bearing: 0,
+        attributionControl: false,
+        // A survey sheet is flat and north-up.
+        maxPitch: 0,
+        dragRotate: false,
+        pitchWithRotate: false,
+        touchPitch: false,
+      })
+    } catch (e) {
+      // No WebGL2 (often switched off by the browser after a graphics crash): keep the app usable
+      // without the map instead of letting the error blank the whole page.
+      console.error(e)
+      setGlProblem('unavailable')
+      return
+    }
+    m.on('webglcontextlost', () => setGlProblem('lost'))
+    m.on('webglcontextrestored', () => setGlProblem(null))
     m.touchZoomRotate.disableRotation()
     m.addControl(new AttributionControl({ compact: true, customAttribution: 'Map data © OpenStreetMap contributors · OpenFreeMap' }), 'bottom-right')
     // The basemap references a few sprite images it doesn't ship; register blanks to keep the console clean.
@@ -164,6 +177,22 @@ export function MapProvider({ children }: { children: ReactNode }) {
         <div ref={container} className="h-full w-full" data-testid="map" />
       </div>
       {children}
+      {glProblem && <MapUnavailable problem={glProblem} />}
     </MapCtx.Provider>
+  )
+}
+
+/** Shown over the app when the map cannot draw; everything else keeps working. */
+function MapUnavailable({ problem }: { problem: 'unavailable' | 'lost' }) {
+  return (
+    <div role="alert" className="fixed left-1/2 top-4 z-[90] w-[min(560px,calc(100vw-32px))] -translate-x-1/2 rounded-[4px] border border-bad/60 bg-paper px-5 py-4 shadow-lg" data-testid="map-unavailable">
+      <p className="cond text-[16px] font-semibold text-ink">{problem === 'lost' ? 'The map stopped drawing' : 'The map cannot be shown in this browser'}</p>
+      <p className="mt-1.5 text-[13px] leading-relaxed text-ink-2">
+        {problem === 'lost'
+          ? 'The browser reset its graphics (WebGL). Reload the page to bring the map back.'
+          : 'WebGL2 is turned off. Browsers do this after the graphics driver crashes a few times. Close every window of the browser and open it again; if that does not help, turn on hardware acceleration in the browser settings. The rest of the dashboard still works.'}
+      </p>
+      <button className="mt-3 text-[13px] font-medium text-ink underline underline-offset-2" onClick={() => window.location.reload()}>Reload the page</button>
+    </div>
   )
 }

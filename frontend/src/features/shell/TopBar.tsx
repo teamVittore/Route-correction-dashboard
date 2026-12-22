@@ -9,7 +9,8 @@ import { Kbd } from '../../components/ui'
 const MODES: { value: Mode; label: string; n: string }[] = [
   { value: 'fix', label: 'Fix stops', n: 'A' },
   { value: 'order', label: 'Stop order', n: 'B' },
-  { value: 'jobs', label: 'Jobs', n: 'C' },
+  { value: 'stops', label: 'New stops', n: 'C' },
+  { value: 'jobs', label: 'Jobs', n: 'D' },
 ]
 
 /** Sheet header: title block, tool tabs, connection and theme. */
@@ -91,7 +92,7 @@ export function TopBar() {
               <span className="font-mono text-[10px] font-normal text-ink-3" aria-hidden>{m.n}</span>
               {m.label}
               {m.value === 'fix' && running && !active && <span className="blink size-1.5 bg-mark" aria-label="running" />}
-              {active && <span className="absolute inset-x-3 bottom-0 h-[3px] bg-mark" aria-hidden />}
+              {active && <span className={clsx('absolute inset-x-3 bottom-0 h-[3px]', m.value === 'stops' ? 'bg-warn' : 'bg-mark')} aria-hidden />}
             </button>
           )
         })}

@@ -1,6 +1,6 @@
 # Route Correction APIs
 
-API documentation · Xplor internal server · module `app/api/route_correction/route_correction.py`
+API documentation · Xplor internal server · modules `app/api/route_correction/route_correction.py` and `potential_stops.py`
 
 ## Contents
 
@@ -9,20 +9,22 @@ API documentation · Xplor internal server · module `app/api/route_correction/r
 3. [POST /fix-stops — correct stop coordinates](#3-post-fix-stops)
 4. [GET /download/{job_id} — download the corrected CSV](#4-get-downloadjob_id)
 5. [POST /route-order — validate stop order](#5-post-route-order)
-6. [Error reference](#6-error-reference)
-7. [Configuration and deployment](#7-configuration-and-deployment)
-8. [Security notes](#8-security-notes)
+6. [GET /potential-stops — find unofficial stops](#6-get-potential-stops)
+7. [Error reference](#7-error-reference)
+8. [Configuration and deployment](#8-configuration-and-deployment)
+9. [Security notes](#9-security-notes)
 
 ---
 
 ## 1. Overview
 
-Two tools for cleaning bus-route data, integrated from the standalone ROUTE-CORRECTION-APIs Flask projects into the main FastAPI server.
+Tools for cleaning bus-route data, integrated from the standalone ROUTE-CORRECTION-APIs Flask projects into the main FastAPI server.
 
 | Tool | What it does | Endpoints |
 |---|---|---|
 | Stop coordinate correction | Reads a routes CSV, asks Gemini which stops have anomalous GPS coordinates, finds corrected coordinates with Google Places, and returns an updated CSV. | `POST /fix-stops`<br>`GET /download/{job_id}` |
 | Stop order validation | Clusters real trip GPS trails for a route and asks Gemini whether the official stop order is geographically consistent. Returns a recommendation only; nothing is modified. | `POST /route-order` |
+| New stop detection | Clusters recent trips' Firebase GPS trails to find places the buses stop that are not stops on the route (corrected positions from `route_stop_corrections`), keeps those on the route's plotted line, and names them with Google Places. Also lists the routes worth scanning and draws chosen trips' GPS trails. Recommendation only. | `GET /potential-stops`<br>`GET /potential-stops/routes`<br>`GET /potential-stops/routes/{id}`<br>`GET /potential-stops/trails` |
 
 **Base path:** `/api/route-correction`. All paths below are relative to it, for example `https://<host>/api/route-correction/fix-stops`.
 
@@ -232,7 +234,125 @@ print(r.status_code, r.json())
 
 > **Note:** A bad request body returns a generic 400 that never repeats the body, so the API key cannot leak through validation messages.
 
-## 6. Error reference
+## 6. GET /potential-stops
+
+Finds places where the buses regularly stop that are not on the route's stop list. Ported from the standalone `potential_stops_final` Flask project. Read only: nothing is written anywhere.
+
+The New stops tool uses four endpoints, all with the `token` header (internal JWT):
+
+| Endpoint | Reads | Purpose |
+|---|---|---|
+| `GET /potential-stops/routes` | database | Routes worth scanning |
+| `GET /potential-stops/routes/{route_id}` | database | One route: stops, plotted line, recent trips |
+| `GET /potential-stops/trails` | Firebase | GPS trail of chosen trips |
+| `GET /potential-stops` | database + Firebase | The scan |
+
+**Stops are the corrected ones.** Every endpoint takes the route's stops from `route_stop_corrections`, each at `corrected_latitude/longitude` when it has one and at its original position otherwise. A route with no rows in that table falls back to the official stops (`route_location_mapping` / `locations`); `stops_source` says which was used. Pass `stops=official` to force the official positions.
+
+### 6.1 GET /potential-stops/routes
+
+Routes in `route_stop_corrections` with at least one corrected stop **and** at least `min_trips` completed trips. Counts come from the `trips` table; no Firebase read.
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `district_id` | all | Only routes whose start location is in this district. |
+| `min_trips` | 2 | Least completed trips (all time). |
+
+```json
+[
+  { "district_id": 7, "district_name": "KOLLAM", "route_id": 439, "route_name": "FortKochi - Aluva",
+    "stop_count": 10, "corrected_count": 2, "trip_count": 53, "trip_days": 21, "last_trip_date": "2026-12-14" }
+]
+```
+
+### 6.2 GET /potential-stops/routes/{route_id}
+
+| Parameter | Default | Meaning |
+|---|---|---|
+| `days` | 30 (1–60) | List the completed trips of the latest this many trip dates. |
+| `stops` | `corrected` | `corrected` or `official`. |
+
+Returns `route_id`, `route_name`, `district_id`, `district_name`, `stops_source`, `stops` (each `index`, `location_id`, `name`, `latitude`, `longitude`, `corrected`, `original_latitude`, `original_longitude`), `encoded_route` (the `plotted_routes` polyline, precision 5, or `null`) and `trips` (each `trip_id`, `trip_date`, `bus_number`, `start_time`, `end_time`; newest first).
+
+### 6.3 GET /potential-stops/trails
+
+| Parameter | Meaning |
+|---|---|
+| `route_id` | Route the trips belong to. |
+| `trip_ids` | Comma-separated, at most 30. Each must be a completed trip of the route (404 otherwise). |
+
+```json
+{ "route_id": 439, "trails": [
+  { "trip_id": 1270611, "trip_date": "2026-12-10", "bus_number": "KL 13 SR 1000",
+    "start_time": "2026-12-10T16:07:27+05:30", "end_time": "2026-12-10T16:32:37+05:30",
+    "point_count": 211, "first_at": "2026-12-10T10:37:31Z", "last_at": "2026-12-10T11:02:30Z",
+    "path": "<encoded polyline, precision 5>" } ] }
+```
+
+`path` is `""` and `point_count` 0 when Firebase has no pings for the trip. Empty, `0,0` and repeated positions are dropped.
+
+### 6.4 GET /potential-stops (the scan)
+
+| Parameter | Default | Range | Meaning |
+|---|---|---|---|
+| `route_id` | required | integer | Route to scan. |
+| `trip_count` | 20 | 1–30 | Latest completed trips to read: the first completed trip of each of the latest trip dates (as `/api/route-firestore-details/export`). |
+| `trip_ids` | – | at most 30 | Scan exactly these trips instead of `trip_count`. |
+| `stop_distance_m` | 400 | 50–5000 | A candidate must be further than this from every stop. |
+| `route_offset_m` | 400 | 10–5000 | A candidate must be within this distance of the route's plotted polyline. |
+| `merge_radius_m` | 700 | 0–5000 | Candidates closer than this are merged into one (0 turns merging off). |
+| `with_names` | true | boolean | Name each new stop with Google Places Nearby Search (one call per stop). |
+| `stops` | `corrected` | | `corrected` or `official`. |
+
+#### How it works
+
+1. Each trip's GPS pings (trips with at least 10 pings) are clustered with HDBSCAN; every cluster is a place the bus dwelled.
+2. The dwell points of all trips are clustered again, growing `min_cluster_size` until there are at most (stops + 10) clusters. Each cluster's median is a candidate.
+3. Candidates within `merge_radius_m` of each other are merged (DBSCAN).
+4. Candidates further than `stop_distance_m` from every stop and within `route_offset_m` of the route line (`plotted_routes.encoded_route`) are returned, ordered along the route.
+5. With `with_names`, Google Places labels each one. Places only names results; it does not decide what is a stop.
+
+#### Success response — 200
+
+```json
+{
+  "route_id": 1437,
+  "route_name": "GURUVAYUR - KUTTIPURAM",
+  "stops_source": "corrected",
+  "trips_requested": 20,
+  "trips_used": 18,
+  "trip_ids": [1270611, 1267823],
+  "official_stop_count": 18,
+  "candidate_count": 24,
+  "stops": [ { "index": 0, "location_id": 6082, "name": "GURUVAYUR", "latitude": 10.59, "longitude": 76.04, "corrected": true, "original_latitude": 10.58, "original_longitude": 76.05 } ],
+  "potential_stops": [
+    {
+      "latitude": 10.6169947,
+      "longitude": 76.0204803,
+      "merged_points": 1,
+      "nearest_official_stop": { "location_id": 6083, "name": "THAMARAYOOR", "index": 1, "distance_m": 1001.5 },
+      "offset_from_route_m": 52.5,
+      "chainage_m": 2985.2,
+      "place_name": "Some Junction",
+      "nearby_places": ["Some Junction", "Shop"]
+    }
+  ]
+}
+```
+
+`chainage_m` is the distance along the route line from its start. `place_name` is `null` when names were not requested or Places found nothing within 100 m.
+
+#### Example
+
+```bash
+curl -H "token: $JWT" "https://<host>/api/route-correction/potential-stops?route_id=1437"
+```
+
+### 6.5 Where the GPS comes from
+
+By default the server reads Firestore itself (`FIREBASE_CREDENTIALS_PATH`). With `POTENTIAL_STOPS_SOURCE_URL` set (for example `https://prod-internal.goxploronline.net`), it reads the pings from that server's `GET /api/route-firestore-details` instead, one call per trip date. Stops, polyline and trip ids still come from this server's database, so that database must be the one the source server uses; otherwise the trip ids do not match and the endpoints return **409** saying so.
+
+## 7. Error reference
 
 Errors are returned as JSON: `{"detail": "..."}`.
 
@@ -240,28 +360,30 @@ Errors are returned as JSON: `{"detail": "..."}`.
 |---|---|---|
 | 400 | all | `/fix-stops`: `api_key` empty or too long, or `count` is beyond the number of routes in the file. `/route-order`: missing or invalid `route_id`, `stops` or `api_key`, or empty `stops`. `/download`: invalid `job_id`. |
 | 401 | all | Invalid or expired token. |
-| 404 | `/download`, `/route-order` | `/download`: file not found or expired. `/route-order`: route not found, or no completed trips for the route. |
-| 422 | all | `/fix-stops`, `/download`: missing or malformed required field or header (for example no file, non-integer `count`, no `token` header). `/route-order`: not enough GPS trip data to validate the route, or missing `token` header. |
-| 500 | `/fix-stops` | `GOOGLE_PLACES_API_KEY` is not configured on the server. |
-| 502 | `/fix-stops`, `/route-order` | Upstream or processing failure (for example Gemini rejected the key, or returned non-JSON). The message includes only the error type; details are in the server log with secrets redacted. |
+| 404 | `/download`, `/route-order`, `/potential-stops*` | `/download`: file not found or expired. `/route-order`, `/potential-stops`: route not found, or no completed trips for the route. `/potential-stops/trails`, `trip_ids`: a trip is not a completed trip of the route. |
+| 409 | `/potential-stops`, `/potential-stops/trails` | `POTENTIAL_STOPS_SOURCE_URL` points at a server whose database does not have this server's trip ids. |
+| 422 | all | `/fix-stops`, `/download`: missing or malformed required field or header (for example no file, non-integer `count`, no `token` header). `/route-order`: not enough GPS trip data to validate the route, or missing `token` header. `/potential-stops`: route has fewer than 2 official stops, no plotted polyline, or no trip with enough GPS points. |
+| 500 | `/fix-stops`, `/potential-stops` | `GOOGLE_PLACES_API_KEY` is not configured on the server (`/potential-stops` only needs it when `with_names=true`). |
+| 502 | `/fix-stops`, `/route-order`, `/potential-stops` | Upstream or processing failure (for example Gemini rejected the key, or returned non-JSON). The message includes only the error type; details are in the server log with secrets redacted. |
 | 503 | all processing endpoints | Optional dependencies not installed, trip export module not present on this deployment, or Firestore unavailable. |
 
-## 7. Configuration and deployment
+## 8. Configuration and deployment
 
 | Setting | Required | Description |
 |---|---|---|
-| `GOOGLE_PLACES_API_KEY` | For `/fix-stops` | Google Places API key (Places API New, text search). |
+| `GOOGLE_PLACES_API_KEY` | For `/fix-stops`, and `/potential-stops` with names | Google Places API key (Places API New: text search and nearby search). |
+| `POTENTIAL_STOPS_SOURCE_URL` | No | For `/potential-stops` only. When set (for example `https://prod-internal.goxploronline.net`), official stops, the plotted polyline and the trip GPS export are fetched from that server's `/api/route-stops`, `/api/route-firestore-details` and `/api/route-firestore-details/export`, with the caller's token forwarded. A local server then needs no `FIREBASE_CREDENTIALS_PATH`. When unset, they are read in-process from the database and Firestore. |
 | `ROUTE_CORRECTION_GEMINI_MODEL` | No | Gemini model name. Default: `gemini-3.6-flash`. |
 
 ### Dependencies
 
-Added to `requirements.txt`: `langgraph`, `langchain-core`, `langchain-google-genai`, `pyproj`, `hdbscan` (plus the existing `scikit-learn`, `pandas`, `openpyxl`). They are imported lazily, so the server still starts if they are missing; the affected endpoint then returns 503.
+Added to `requirements.txt`: `langgraph`, `langchain-core`, `langchain-google-genai`, `pyproj`, `hdbscan` (plus the existing `scikit-learn`, `pandas`, `openpyxl`). `/potential-stops` also needs `polyline`. They are imported lazily, so the server still starts if they are missing; the affected endpoint then returns 503.
 
 ### Branch note
 
-`/route-order` calls `export_route_firestore_details()` from `app/api/internal_dashboard/trip_firestore.py`, which also needs `app/common/firebase_client.py`. At the time of writing these exist on the `production_internal` branches. On a branch without them, `/route-order` returns 503 and the other endpoints keep working.
+`/route-order` calls `export_route_firestore_details()` from `app/api/internal_dashboard/trip_firestore.py`, which also needs `app/common/firebase_client.py`. At the time of writing these exist on the `production_internal` branches. On a branch without them, `/route-order` and `/potential-stops` return 503 and the other endpoints keep working.
 
-## 8. Security notes
+## 9. Security notes
 
 - Send the Gemini key only over HTTPS. It travels in the request body.
 - The key is held in memory for the duration of the request only. It is not stored, logged or returned, and is redacted from error text.

@@ -7,8 +7,10 @@ import tailwindcss from '@tailwindcss/vite'
 
 /**
  * Dev-only API bridge. The browser calls same-origin /api/route-correction/...; Vite forwards:
- *   districts, routes, route-stops, corrected-routes -> VITE_DB_TARGET     (default http://127.0.0.1:8000)
- *   fix-stops, route-order, download, ... -> VITE_API_BASE_URL  (the deployed internal server)
+ *   districts, routes, route-stops, corrected-routes -> VITE_DB_TARGET     (default prod-internal)
+ *   anything in NEW_PATHS -> VITE_NEW_API_TARGET (default http://127.0.0.1:8000): endpoints not deployed
+ *                        yet, so they reach a local internal server even when the rest goes to production
+ *   fix-stops, route-order, download, potential-stops, ... -> VITE_API_BASE_URL  (default prod-internal)
  *
  * Secrets from frontend/.env stay in this Node process:
  *   JWT_TOKEN       added as the `token` header when the request has none
@@ -16,7 +18,13 @@ import tailwindcss from '@tailwindcss/vite'
  * Neither is VITE_-prefixed, so neither is ever bundled into browser code.
  */
 export const GEMINI_KEY_PLACEHOLDER = '__ENV_GEMINI_API_KEY__'
+const PROD_INTERNAL = 'https://prod-internal.goxploronline.net'
 const DB_PATHS = /^\/api\/route-correction\/(districts|routes|route-stops|corrected-routes)(\/|\?|$)/
+/**
+ * Endpoints that only exist on a local internal server until they are deployed, as the segment after
+ * /api/route-correction/ (for example 'potential-stops'). Empty: everything is deployed.
+ */
+const NEW_PATHS: string[] = []
 const KEYED_POSTS = /^\/api\/route-correction\/(fix-stops|route-order)(\?|$)/
 
 function clean(v: string | undefined) {
@@ -24,7 +32,7 @@ function clean(v: string | undefined) {
 }
 
 function apiBridge(env: Record<string, string>): Plugin {
-  const apiBase = clean(env.VITE_API_BASE_URL).replace(/\/+$/, '')
+  const apiBase = (clean(env.VITE_API_BASE_URL) || PROD_INTERNAL).replace(/\/+$/, '')
   const jwt = clean(env.JWT_TOKEN)
   const gemini = clean(env.GEMINI_API_KEY)
   const placeholder = Buffer.from(GEMINI_KEY_PLACEHOLDER)
@@ -83,8 +91,9 @@ function apiBridge(env: Record<string, string>): Plugin {
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '')
-  const apiBase = clean(env.VITE_API_BASE_URL).replace(/\/+$/, '')
-  const dbTarget = clean(env.VITE_DB_TARGET) || 'http://127.0.0.1:8000'
+  const apiBase = (clean(env.VITE_API_BASE_URL) || PROD_INTERNAL).replace(/\/+$/, '')
+  const dbTarget = clean(env.VITE_DB_TARGET) || PROD_INTERNAL
+  const newApiTarget = clean(env.VITE_NEW_API_TARGET) || 'http://127.0.0.1:8000'
   const jwt = clean(env.JWT_TOKEN)
   const addToken = {
     configure: (proxy: { on: (e: 'proxyReq', cb: (req: http.ClientRequest) => void) => void }) => {
@@ -96,8 +105,11 @@ export default defineConfig(({ mode }) => {
     server: {
       port: 5173,
       proxy: {
+        ...(NEW_PATHS.length
+          ? { [`^/api/route-correction/(${NEW_PATHS.join('|')})(/|\\?|$)`]: { target: newApiTarget, changeOrigin: true, ...addToken } }
+          : {}),
         [DB_PATHS.source]: { target: dbTarget, changeOrigin: true, ...addToken },
-        ...(apiBase ? { '/api': { target: apiBase, changeOrigin: true, secure: true, ...addToken } } : {}),
+        '/api': { target: apiBase, changeOrigin: true, secure: true, ...addToken },
       },
     },
     // MapLibre alone is ~1 MB minified; it is one dependency, not an accidental bloat.

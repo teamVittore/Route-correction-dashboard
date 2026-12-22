@@ -195,5 +195,5 @@ export function groupLedger(rows: CorrectedStopRow[]): LedgerRoute[] {
   return out.sort((a, b) => a.routeId - b.routeId)
 }
 
-/** Key of a stop inside a plot (a stop is unique per route and sequence). */
-export const stopKey = (s: Pick<LedgerStop, 'routeId' | 'seq'>) => `${s.routeId}:${s.seq}`
+/** Key of a stop inside a plot. The location is part of it, so a route that repeats a stop_sequence still gets distinct keys. */
+export const stopKey = (s: Pick<LedgerStop, 'routeId' | 'seq' | 'locationId'>) => `${s.routeId}:${s.seq}:${s.locationId}`

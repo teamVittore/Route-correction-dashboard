@@ -20,5 +20,5 @@ npm run dev            # http://localhost:5173
 ```
 
 The dashboard expects the internal server's read-only route export
-(`/api/route-correction/districts`, `/routes`, `/route-stops`) on `http://127.0.0.1:8000`, and the
-Route Correction API at `VITE_API_BASE_URL`.
+(`/api/route-correction/districts`, `/routes`, `/route-stops`) at `VITE_DB_TARGET`, and the
+Route Correction API at `VITE_API_BASE_URL`. Both default to `https://prod-internal.goxploronline.net`.

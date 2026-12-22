@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'motion/react'
 import clsx from 'clsx'
 import { Check, CircleCheck, Download, FileDown, Keyboard, RotateCcw, Undo2, WandSparkles, X } from 'lucide-react'
-import { useData } from '../../store/data'
+import { useLoadedOriginal } from '../../store/data'
 import { useFix, type Decision } from '../../store/fix'
 import { useUi } from '../../store/ui'
 import { SidePanel, StepRuler } from '../../components/SidePanel'
@@ -14,7 +14,7 @@ import { isTyping } from '../../lib/hooks'
 type Filter = 'all' | Decision
 
 export function ReviewPanel() {
-  const original = useData((s) => s.original)!
+  const original = useLoadedOriginal()
   const { corrections, decisions, selectedId, select, decide, decideAll, undo, history, reset } = useFix()
   const setShortcuts = useUi((s) => s.setShortcuts)
   const [filter, setFilter] = useState<Filter>('all')

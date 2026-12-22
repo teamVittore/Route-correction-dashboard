@@ -65,6 +65,11 @@ export function isConnected(s: Pick<SessionState, 'mock' | 'token' | 'apiKey' | 
   return s.mock || ((!!s.token || !!authToken() || !!s.dev?.hasJwt) && (!!s.apiKey || !!s.dev?.hasGemini))
 }
 
+/** Enough to call endpoints that need only the JWT (no Gemini key), such as /potential-stops. */
+export function hasToken(s: Pick<SessionState, 'mock' | 'token' | 'dev'>) {
+  return s.mock || !!s.token || !!authToken() || !!s.dev?.hasJwt
+}
+
 /** In dev, learn which credentials frontend/.env provides. */
 export async function loadDevConfig() {
   if (!import.meta.env.DEV) return

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
-import { History, Keyboard, ListOrdered, MapPin, Maximize2, Moon, Plug, Route as RouteIcon, Search, WandSparkles } from 'lucide-react'
+import { History, Keyboard, ListOrdered, MapPin, MapPinPlus, Maximize2, Moon, Plug, Route as RouteIcon, Search, WandSparkles } from 'lucide-react'
 import { useUi } from '../../store/ui'
 import { useData } from '../../store/data'
 import { useFix } from '../../store/fix'
@@ -39,6 +39,7 @@ export function CommandPalette() {
     const base: Item[] = [
       { id: 'mode-fix', group: 'Go to', label: 'Fix stops', icon: <WandSparkles className="size-4" />, run: () => { ui.setMode('fix'); close() } },
       { id: 'mode-order', group: 'Go to', label: 'Stop order', icon: <ListOrdered className="size-4" />, run: () => { ui.setMode('order'); close() } },
+      { id: 'mode-stops', group: 'Go to', label: 'New stops', icon: <MapPinPlus className="size-4" />, run: () => { ui.setMode('stops'); close() } },
       { id: 'mode-jobs', group: 'Go to', label: 'Jobs', icon: <History className="size-4" />, run: () => { ui.setMode('jobs'); close() } },
       { id: 'fit', group: 'Actions', label: 'Fit map to content', icon: <Maximize2 className="size-4" />, run: () => { ui.refit(); close() } },
       { id: 'connect', group: 'Actions', label: 'Connection settings', icon: <Plug className="size-4" />, run: () => { close(); useSession.getState().set({ connectOpen: true }) } },

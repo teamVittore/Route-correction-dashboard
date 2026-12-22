@@ -172,6 +172,14 @@ export function SheetFooter() {
       { swatch: <span className="h-[2px] w-5 bg-ink" />, label: 'Official order' },
       { swatch: <span className="h-[2px] w-5 bg-[repeating-linear-gradient(90deg,var(--warn)_0_4px,transparent_4px_7px)]" />, label: 'Suggested order' },
     ]
+  } else if (mode === 'stops') {
+    legend = [
+      { swatch: <span className="h-[3px] w-5 bg-warn" />, label: 'Route' },
+      { swatch: <span className="size-3 rounded-full border-2 border-ink bg-paper" />, label: 'Stop' },
+      { swatch: <span className="size-3 rounded-full border-2 border-ink bg-paper ring-2 ring-mark ring-offset-1 ring-offset-paper" />, label: 'Corrected' },
+      { swatch: <span className="size-3 rounded-full border-2 border-warn bg-warn" />, label: 'New stop' },
+      { swatch: <span className="h-[3px] w-5 rounded-full bg-[linear-gradient(90deg,#ff6d00,#ffb300,#d84315)]" />, label: 'GPS trail' },
+    ]
   } else {
     legend = [
       { swatch: <span className="h-[2px] w-5 bg-ink" />, label: 'Route' },
